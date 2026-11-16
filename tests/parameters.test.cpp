@@ -600,9 +600,9 @@ TEST_CASE("Значение слота как текст: реальные ед�
 
   // Частота лежит на логарифмической кривой: 0 и 1 дают границы диапазона
   REQUIRE(fixture.params->value_to_text(fixture.plugin, cutoff, 1.0, text, sizeof(text)));
-  CHECK(std::string(text) == "20000 Hz");
+  CHECK(std::string(text) == "22050 Hz");
 
-  REQUIRE(fixture.params->text_to_value(fixture.plugin, cutoff, "20000 Hz", &value));
+  REQUIRE(fixture.params->text_to_value(fixture.plugin, cutoff, "22050 Hz", &value));
   CHECK(value == doctest::Approx(1.0));
 
   CHECK_FALSE(fixture.params->text_to_value(fixture.plugin, cutoff, "много", &value));
@@ -611,7 +611,7 @@ TEST_CASE("Значение слота как текст: реальные ед�
     char small[4];
 
     REQUIRE(fixture.params->value_to_text(fixture.plugin, cutoff, 1.0, small, sizeof(small)));
-    CHECK(std::string(small) == "200");
+    CHECK(std::string(small) == "220");
     CHECK_FALSE(fixture.params->value_to_text(fixture.plugin, cutoff, 1.0, small, 0));
   }
 

@@ -172,7 +172,7 @@ TEST_CASE_FIXTURE(EditorFixture, "Значение идёт на всю шкал
     this->moveMouse(start + Rml::Vector2f(0.0f, -100.0f * (float)step));
   }
 
-  CHECK(this->value(filter, "cutoff") == 20000.0f);
+  CHECK(this->value(filter, "cutoff") == 22050.0f);
 
   for (int step = 1; step <= 8; step++) {
     this->moveMouse(start + Rml::Vector2f(0.0f, -500.0f + 100.0f * (float)step));

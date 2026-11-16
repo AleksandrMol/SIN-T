@@ -8,8 +8,9 @@
 #include "../meshElement/meshElement.h"
 
 // Границы экрана фильтра: частоты по логарифмической шкале, усиление в дБ
-constexpr double FILTER_SCREEN_MIN_HZ = 20.0;
-constexpr double FILTER_SCREEN_MAX_HZ = 20000.0;
+// Как у ручки Cutoff (D-115): у края ручки срез у края экрана
+constexpr double FILTER_SCREEN_MIN_HZ = 8.0;
+constexpr double FILTER_SCREEN_MAX_HZ = 22050.0;
 constexpr double FILTER_SCREEN_TOP_DB = 30.0;
 constexpr double FILTER_SCREEN_BOTTOM_DB = -54.0;
 

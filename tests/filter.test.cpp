@@ -226,9 +226,9 @@ TEST_CASE("Key track: срез = ручка × частота ноты / 40 Гц
   tracked.pitch = REFERENCE_PITCH;
   CHECK(measureDb(tracked, 1100.0f) == doctest::Approx(-3.01f).epsilon(0.1));
 
-  // Низ ручки — октава ниже ноты: у A4 это 220 Гц
-  tracked.set(CUTOFF, 20.0f);
-  CHECK(measureDb(tracked, 220.0f) == doctest::Approx(-3.01f).epsilon(0.1));
+  // Низ ручки 8 Гц — 2,3 октавы ниже ноты: у A4 это 88 Гц
+  tracked.set(CUTOFF, 8.0f);
+  CHECK(measureDb(tracked, 88.0f) == doctest::Approx(-3.01f).epsilon(0.1));
 
   // Вне голоса (главный граф) срез прежний
   tracked.set(CUTOFF, 100.0f);
@@ -239,11 +239,11 @@ TEST_CASE("Key track: срез = ручка × частота ноты / 40 Гц
 TEST_CASE("Key track: верх спектра доступен для всех нот от E1, а не только выше A4 (D-114)") {
   // C3 на 1,75 октавы ниже A4: с опорой A4 верх ручки давал бы ~5,9 кГц
   FilterSettings open = withType(FILTER_TYPE::LOW_PASS, 4);
-  open.set(CUTOFF, 20000.0f).set(KEYTRACK, 1.0f);
+  open.set(CUTOFF, 22050.0f).set(KEYTRACK, 1.0f);
   open.pitch = 48.0f;
   CHECK(measureDb(open, 15000.0f) > -1.0f);
 
-  // E1 (41,2 Гц) — самая низкая нота, для которой верх ручки доходит до 20 кГц
+  // E1 (41,2 Гц) — самая низкая нота, для которой верх ручки доходит до верха спектра
   open.pitch = 28.0f;
   CHECK(measureDb(open, 12000.0f) > -1.0f);
 }
