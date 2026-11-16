@@ -7,7 +7,7 @@
 `Xvfb` и `xdotool` не установлены, поэтому окно проверяется на настоящем дисплее.
 
 ```sh
-./build/sint_editor_preview out.ppm [--open] [--preset файл] [--scale 1.5] [--resize 1000x640] [--hold 5]
+./build/sint_editor_preview out.ppm [--open] [--preset файл] [--scale 1.5] [--zoom 6] [--resize 1000x640] [--hold 5]   # --zoom: шаги масштаба холста (D-119)
 python3 -I tools/editorPreview/ppmToPng.py out.ppm out.png
 ```
 

@@ -107,7 +107,7 @@ const char* const EDITOR_DOCUMENT = R"RML(
       radial-gradient(circle farthest-corner at 50% 40%, #28405c1c 0%, #00000000 55%, #00000070 100%);
     box-shadow: #000000e0 0dp 3dp 8dp inset;
   }
-  #world { position: absolute; left: 0; top: 0; width: 1dp; height: 1dp; }
+  #world { position: absolute; left: 0; top: 0; width: 1dp; height: 1dp; transform-origin: 0 0; }
   #wires { z-index: 5; }
   #draft { z-index: 20; }
 

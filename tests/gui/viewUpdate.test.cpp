@@ -15,6 +15,7 @@
 
 #include "../../gui/knob/knob.h"
 #include "../../gui/wireLayer/wireLayer.h"
+#include "../../gui/elementTools/elementTools.h"
 #include "./editorFixture.h"
 
 namespace {
@@ -439,11 +440,14 @@ namespace {
       CHECK(this->draft()->getMesh() == this->draft()->buildMesh());
     }
 
-    void scrollCanvas(int direction) {
+    /**
+     * С Ctrl колесо меняет масштаб холста (D-119)
+     */
+    void scrollCanvas(int direction, int modifiers = 0) {
       const Rml::Vector2f corner = this->get("#canvas")->GetAbsoluteOffset(Rml::BoxArea::Border) + Rml::Vector2f(5.0f, 5.0f);
 
       this->context->ProcessMouseMove((int)corner.x, (int)corner.y, 0);
-      this->context->ProcessMouseWheel(Rml::Vector2f(0.0f, (float)direction), 0);
+      this->context->ProcessMouseWheel(Rml::Vector2f(0.0f, (float)direction), modifiers);
       this->frame();
     }
 
@@ -539,7 +543,7 @@ TEST_CASE("Нарисованная сетка проводов совпадае
       const size_t kind = fixture.pick(10);
 
       if (kind == 0) {
-        fixture.scrollCanvas(fixture.pick(2) == 0 ? -1 : 1);
+        fixture.scrollCanvas(fixture.pick(2) == 0 ? -1 : 1, fixture.pick(2) == 0 ? 0 : Rml::Input::KM_CTRL);
       } else if (kind == 1 && !wires.empty()) {
         // Клик по середине провода выделяет его, если сверху нет блока
         fixture.render();
@@ -719,6 +723,47 @@ TEST_CASE_FIXTURE(ViewUpdateFixture, "Провод с теми же концам
 
   this->context->SetDensityIndependentPixelRatio(2.0f);
   this->checkWireMesh();
+}
+
+TEST_CASE_FIXTURE(ViewUpdateFixture, "Провод внутри растянутого холста идёт к растянутым концам и толще в той же мере (D-119)") {
+  const auto height = [](const Rml::Mesh& mesh) {
+    const auto [top, bottom] = std::ranges::minmax(mesh.vertices | std::views::transform([](const Rml::Vertex& vertex) {
+      return vertex.position.y;
+    }));
+
+    return bottom - top;
+  };
+
+  this->wires()->setWires({ { this->addPoint(100, 100), this->addPoint(300, 100), WIRE_KIND::AUDIO } });
+  this->render();
+
+  const float plain = height(this->wires()->getMesh());
+
+  // Угол растянутого слоя в начале окна: точка (100, 100) раскладки на экране в (200, 200)
+  Rml::Element* zoomed = this->document->AppendChild(this->document->CreateElement("div"));
+
+  zoomed->SetAttribute("style", "position: absolute; left: 0px; top: 0px; width: 0px; height: 0px;");
+  zoomed->SetAttribute(ZOOM_ATTRIBUTE, 2.0f);
+
+  const auto addZoomedPoint = [&](int x, int y) {
+    Rml::Element* point = zoomed->AppendChild(this->document->CreateElement("div"));
+
+    point->SetAttribute("style", "position: absolute; left: " + std::to_string(x) + "px; top: " + std::to_string(y) + "px; width: 0px; height: 0px;");
+
+    return point;
+  };
+
+  this->wires()->setWires({ { addZoomedPoint(100, 100), addZoomedPoint(300, 100), WIRE_KIND::AUDIO } });
+  this->checkWireMesh();
+
+  const Rml::Mesh& mesh = this->wires()->getMesh();
+  const auto [left, right] = std::ranges::minmax(mesh.vertices | std::views::transform([](const Rml::Vertex& vertex) {
+    return vertex.position.x;
+  }));
+
+  CHECK(left == doctest::Approx(200.0f).epsilon(0.02));
+  CHECK(right == doctest::Approx(600.0f).epsilon(0.02));
+  CHECK(height(mesh) == doctest::Approx(plain * 2.0f).epsilon(0.05));
 }
 
 TEST_CASE_FIXTURE(ViewUpdateFixture, "Новый провод с нулевыми концами не считается уже посчитанным (D-090)") {

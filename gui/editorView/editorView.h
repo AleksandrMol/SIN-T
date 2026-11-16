@@ -51,6 +51,16 @@ class EditorView final : public Rml::EventListener {
     const EditorScene& getScene() const;
 
     /**
+     * Масштаб показанного графа (D-119)
+     */
+    float getZoom() const;
+
+    /**
+     * Шаги масштаба вокруг центра холста, как Ctrl+= и Ctrl+-: steps > 0 приближает
+     */
+    void zoomCanvas(int steps);
+
+    /**
      * Окно потеряло клавиатуру: отпускание клавиш уже не придёт, поэтому зажатые считаются отпущенными
      */
     void releaseKeys();
@@ -101,6 +111,7 @@ class EditorView final : public Rml::EventListener {
 
     std::optional<ModuleId> graph;
     std::map<std::optional<ModuleId>, Rml::Vector2f> pans;
+    std::map<std::optional<ModuleId>, float> zooms;
 
     uint64_t seenRevision = UINT64_MAX;
     std::string seenStructure;
@@ -133,6 +144,16 @@ class EditorView final : public Rml::EventListener {
      * Сдвигает схему на прокрутку показанного графа, а сетку под ней — на остаток от прокрутки
      */
     void setWorldOffset();
+
+    /**
+     * Точка экрана в координатах схемы, dp
+     */
+    Rml::Vector2f toWorld(Rml::Vector2f point) const;
+
+    /**
+     * Меняет масштаб в factor раз так, что точка экрана point остаётся над той же точкой схемы
+     */
+    void zoomAt(Rml::Vector2f point, float factor);
     void freezeLayout();
     ModulePosition findFreePosition(ModulePosition start) const;
 

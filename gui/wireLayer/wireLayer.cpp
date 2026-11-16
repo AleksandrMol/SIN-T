@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "../colorTools/colorTools.h"
+#include "../elementTools/elementTools.h"
 #include "../meshBuilder/meshBuilder.h"
 
 namespace {
@@ -24,14 +25,18 @@ namespace {
   constexpr float ARROW_WIDTH = 5.0f;
 
   Rml::Vector2f findCenter(Rml::Element* element) {
-    return element->GetAbsoluteOffset(Rml::BoxArea::Border) + element->GetBox().GetSize(Rml::BoxArea::Border) * 0.5f;
+    const ScreenBox box = findScreenBox(element);
+
+    return box.offset + box.size * 0.5f;
   }
 
   /**
    * Провод упирается в левый край цели, а не в её центр: стрелка и значение ручки остаются видны
    */
   Rml::Vector2f findEnd(Rml::Element* element) {
-    return { element->GetAbsoluteOffset(Rml::BoxArea::Border).x, findCenter(element).y };
+    const ScreenBox box = findScreenBox(element);
+
+    return { box.offset.x, box.offset.y + box.size.y * 0.5f };
   }
 
   WireCurve makeCurve(Rml::Vector2f start, Rml::Vector2f end) {
@@ -208,11 +213,10 @@ const Rml::Mesh& WireLayer::getMesh() const {
 }
 
 Rml::Mesh WireLayer::buildMesh() const {
-  const float scale = this->getScale();
   Rml::Mesh mesh;
 
   for (const WireShape& shape : this->collectShapes()) {
-    appendMesh(mesh, makeShapeMesh(shape.end - shape.start, shape.kind, shape.isSelected, scale), shape.start);
+    appendMesh(mesh, makeShapeMesh(shape.end - shape.start, shape.kind, shape.isSelected, shape.scale), shape.start);
   }
 
   return mesh;
@@ -228,15 +232,17 @@ uint64_t WireLayer::getAssembledMeshCount() const {
 
 std::vector<WireLayer::WireShape> WireLayer::collectShapes() const {
   std::vector<WireShape> shapes;
+  const float scale = this->getScale();
 
   shapes.reserve(this->wires.size() + 1);
 
+  // Провод растягивается вместе со схемой (D-119): толщина и стрелка по масштабу холста
   for (const Wire& wire : this->wires) {
-    shapes.push_back({ findCenter(wire.from), findEnd(wire.to), wire.kind, wire.isSelected });
+    shapes.push_back({ findCenter(wire.from), findEnd(wire.to), wire.kind, wire.isSelected, scale * findScreenBox(wire.from).zoom });
   }
 
   if (this->draftFrom) {
-    shapes.push_back({ findCenter(this->draftFrom), this->draftPoint, this->draftKind, false });
+    shapes.push_back({ findCenter(this->draftFrom), this->draftPoint, this->draftKind, false, scale * findScreenBox(this->draftFrom).zoom });
   }
 
   return shapes;
@@ -252,14 +258,7 @@ float WireLayer::getScale() const {
  */
 void WireLayer::syncGeometry() {
   const std::vector<WireShape> shapes = this->collectShapes();
-  const float scale = this->getScale();
   bool isChanged = shapes.size() != this->shapedWires.size();
-
-  if (scale != this->shapedScale) {
-    this->shapedScale = scale;
-    this->shapedWires.clear();
-    isChanged = true;
-  }
 
   this->shapedWires.resize(shapes.size());
 
@@ -278,10 +277,11 @@ void WireLayer::syncGeometry() {
     const bool isSameForm = shaped.mesh
       && shape.end - shape.start == known.end - known.start
       && shape.kind == known.kind
-      && shape.isSelected == known.isSelected;
+      && shape.isSelected == known.isSelected
+      && shape.scale == known.scale;
 
     if (!isSameForm) {
-      shaped.mesh = makeShapeMesh(shape.end - shape.start, shape.kind, shape.isSelected, scale);
+      shaped.mesh = makeShapeMesh(shape.end - shape.start, shape.kind, shape.isSelected, shape.scale);
       this->shapedWireCount++;
     }
 

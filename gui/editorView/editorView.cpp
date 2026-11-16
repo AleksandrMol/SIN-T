@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 
+#include <RmlUi/Core/Transform.h>
+#include <RmlUi/Core/TransformPrimitive.h>
+
 #include "../elementTools/elementTools.h"
 #include "../graphLayout/graphLayout.h"
 #include "../gridDecorator/gridDecorator.h"
@@ -13,6 +16,9 @@ namespace {
   constexpr float KNOB_DRAG_RANGE = 220.0f; // Столько точек мышью проходит вся шкала
   constexpr float FINE_FACTOR = 0.1f;
   constexpr float PAN_WHEEL_STEP = 40.0f;
+  constexpr float MIN_ZOOM = 0.3f;
+  constexpr float MAX_ZOOM = 2.0f;
+  constexpr float ZOOM_STEP = 1.1f;
   constexpr int LEFT_BUTTON = 0;
   constexpr int RIGHT_BUTTON = 1;
   constexpr int MIDDLE_BUTTON = 2;
@@ -85,6 +91,18 @@ const EditorScene& EditorView::getScene() const {
   return this->scene;
 }
 
+float EditorView::getZoom() const {
+  const auto found = this->zooms.find(this->graph);
+
+  return found == this->zooms.end() ? 1.0f : found->second;
+}
+
+void EditorView::zoomCanvas(int steps) {
+  const ScreenBox canvas = findScreenBox(this->canvas);
+
+  this->zoomAt(canvas.offset + canvas.size * 0.5f, std::pow(ZOOM_STEP, (float)steps));
+}
+
 void EditorView::releaseKeys() {
   this->isSpaceHeld = false;
 }
@@ -153,14 +171,43 @@ void EditorView::rebuild() {
 
 void EditorView::setWorldOffset() {
   const Rml::Vector2f pan = this->pans[this->graph];
+  const float zoom = this->getZoom();
 
   this->world->SetProperty(Rml::PropertyId::Left, makeLength(pan.x));
   this->world->SetProperty(Rml::PropertyId::Top, makeLength(pan.y));
 
-  const Rml::Vector2f gridOffset = getGridOffset(pan);
+  // Числом, а не текстом стиля: RmlUi разбирал бы дробь по локали хоста (D-069)
+  if (zoom != this->world->GetAttribute<float>(ZOOM_ATTRIBUTE, 1.0f)) {
+    this->world->SetAttribute(ZOOM_ATTRIBUTE, zoom);
+    this->world->SetProperty(Rml::PropertyId::Transform, Rml::Transform::MakeProperty({ Rml::Transforms::Scale2D(zoom) }));
+
+    // Отступ слоя сетки — её период: с новым размером слоя сетка строится заново под новый шаг
+    const float period = GRID_PERIOD_DP * zoom;
+
+    this->grid->SetAttribute(GRID_ZOOM_ATTRIBUTE, zoom);
+    this->grid->SetProperty(Rml::PropertyId::PaddingRight, makeLength(period));
+    this->grid->SetProperty(Rml::PropertyId::PaddingBottom, makeLength(period));
+  }
+
+  const Rml::Vector2f gridOffset = getGridOffset(pan, zoom);
 
   this->grid->SetProperty(Rml::PropertyId::Left, makeLength(gridOffset.x));
   this->grid->SetProperty(Rml::PropertyId::Top, makeLength(gridOffset.y));
+}
+
+Rml::Vector2f EditorView::toWorld(Rml::Vector2f point) const {
+  return (point - this->world->GetAbsoluteOffset(Rml::BoxArea::Border)) / (this->getScale() * this->getZoom());
+}
+
+void EditorView::zoomAt(Rml::Vector2f point, float factor) {
+  const float before = this->getZoom();
+  const float zoom = std::clamp(before * factor, MIN_ZOOM, MAX_ZOOM);
+  const Rml::Vector2f fixed = this->toWorld(point);
+
+  // Точка схемы под курсором остаётся под ним: разница уходит в прокрутку
+  this->zooms[this->graph] = zoom;
+  this->panBy(fixed * (before - zoom));
+  this->selectWire(std::nullopt);
 }
 
 /**
@@ -288,7 +335,7 @@ void EditorView::handleMouseDown(Rml::Event& event) {
   }
 
   if (isCanvas) {
-    const Rml::Vector2f offset = (mouse - this->canvas->GetAbsoluteOffset(Rml::BoxArea::Border)) / this->getScale() - this->pans[this->graph];
+    const Rml::Vector2f offset = this->toWorld(mouse);
 
     this->showModuleMenu(mouse, { offset.x, offset.y });
     return;
@@ -393,8 +440,7 @@ void EditorView::runAction(const std::string& action, Rml::Element* element) {
   } else if (action == "save-as") {
     this->savePresetAs();
   } else if (action == "add-module") {
-    const Rml::Vector2f size = this->canvas->GetBox().GetSize(Rml::BoxArea::Border) / this->getScale();
-    const Rml::Vector2f center = size * 0.5f - this->pans[this->graph];
+    const Rml::Vector2f center = this->toWorld(this->canvas->GetAbsoluteOffset(Rml::BoxArea::Border) + this->canvas->GetBox().GetSize(Rml::BoxArea::Border) * 0.5f);
 
     this->showModuleMenu(below, { center.x - 126.0f, center.y - 60.0f });
   } else if (action == "add-route") {
@@ -427,7 +473,7 @@ void EditorView::handleDragStart(Rml::Event& event) {
   } else if (kind == "block") {
     this->freezeLayout();
     this->drag.kind = DRAG_KIND::BLOCK;
-    this->drag.grabOffset = mouse - element->GetAbsoluteOffset(Rml::BoxArea::Border);
+    this->drag.grabOffset = mouse - findScreenBox(element).offset;
   } else if (kind == "knob") {
     if (const KnobView* view = this->scene.findKnob(element)) {
       this->drag.kind = DRAG_KIND::KNOB;
@@ -459,7 +505,7 @@ void EditorView::handleDrag(Rml::Event& event) {
       break;
 
     case DRAG_KIND::BLOCK: {
-      const Rml::Vector2f offset = (mouse - this->drag.grabOffset - this->world->GetAbsoluteOffset(Rml::BoxArea::Border)) / scale;
+      const Rml::Vector2f offset = this->toWorld(mouse - this->drag.grabOffset);
 
       this->scene.setBlockPosition(this->drag.element, { offset.x, offset.y });
       break;
@@ -520,6 +566,13 @@ void EditorView::handleScroll(Rml::Event& event) {
   // Колесо над ручкой тоже двигает холст, ручка колесом не крутится (D-117)
   if (this->canvas->Contains(event.GetTargetElement())) {
     const float wheel = event.GetParameter("wheel_delta_y", 0.0f);
+
+    if (event.GetParameter("ctrl_key", 0) != 0) {
+      // Колесо от себя приближает, как в браузере
+      this->zoomAt(this->readMouse(event), std::pow(ZOOM_STEP, -wheel));
+      return;
+    }
+
     const float wheelX = event.GetParameter("wheel_delta_x", 0.0f);
     const bool isSideways = event.GetParameter("shift_key", 0) != 0;
     const Rml::Vector2f delta = isSideways ? Rml::Vector2f(wheel, wheelX) : Rml::Vector2f(wheelX, wheel);
@@ -543,6 +596,13 @@ void EditorView::handleKey(Rml::Event& event) {
     this->removeSelectedWire();
   } else if (key == Rml::Input::KI_SPACE && !isPromptOpen) {
     this->isSpaceHeld = true;
+  } else if (event.GetParameter("ctrl_key", 0) != 0 && !isPromptOpen) {
+    const bool isIn = key == Rml::Input::KI_OEM_PLUS || key == Rml::Input::KI_ADD;
+    const bool isOut = key == Rml::Input::KI_OEM_MINUS || key == Rml::Input::KI_SUBTRACT;
+
+    if (isIn || isOut) {
+      this->zoomCanvas(isIn ? 1 : -1);
+    }
   }
 }
 

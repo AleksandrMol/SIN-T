@@ -11,6 +11,26 @@
  */
 Rml::Element* findClosest(Rml::Element* element, const char* attribute);
 
+/**
+ * Атрибут с масштабом холста у #world (D-119)
+ */
+inline constexpr const char* ZOOM_ATTRIBUTE = "data-zoom";
+
+/**
+ * Рамка элемента на экране, px
+ */
+struct ScreenBox {
+  Rml::Vector2f offset;
+  Rml::Vector2f size;
+  float zoom = 1.0f;
+};
+
+/**
+ * RmlUi отдаёт положение и размер без transform, поэтому масштаб холста (D-119) учитывается здесь:
+ * рамка растягивается от угла ближайшего предка с ZOOM_ATTRIBUTE
+ */
+ScreenBox findScreenBox(Rml::Element* element);
+
 std::string readText(Rml::Element* element, const char* attribute);
 ModuleId readModule(Rml::Element* element);
 

@@ -10,6 +10,22 @@ Rml::Element* findClosest(Rml::Element* element, const char* attribute) {
   return nullptr;
 }
 
+ScreenBox findScreenBox(Rml::Element* element) {
+  const Rml::Vector2f offset = element->GetAbsoluteOffset(Rml::BoxArea::Border);
+  const Rml::Vector2f size = element->GetBox().GetSize(Rml::BoxArea::Border);
+  Rml::Element* zoomed = findClosest(element, ZOOM_ATTRIBUTE);
+
+  if (!zoomed) {
+    return { offset, size, 1.0f };
+  }
+
+  // Растяжение идёт от угла: transform-origin у #world 0 0
+  const float zoom = zoomed->GetAttribute<float>(ZOOM_ATTRIBUTE, 1.0f);
+  const Rml::Vector2f origin = zoomed->GetAbsoluteOffset(Rml::BoxArea::Border);
+
+  return { origin + (offset - origin) * zoom, size * zoom, zoom };
+}
+
 std::string readText(Rml::Element* element, const char* attribute) {
   return element->GetAttribute<Rml::String>(attribute, "");
 }

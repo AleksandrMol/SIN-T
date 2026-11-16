@@ -59,6 +59,15 @@ namespace {
         return Rml::Input::KI_ESCAPE;
       case PUGL_KEY_SPACE:
         return Rml::Input::KI_SPACE;
+      // pugl отдаёт символ без Shift: '=' и на Ctrl+=, и на Ctrl++
+      case '=':
+        return Rml::Input::KI_OEM_PLUS;
+      case '-':
+        return Rml::Input::KI_OEM_MINUS;
+      case PUGL_KEY_PAD_ADD:
+        return Rml::Input::KI_ADD;
+      case PUGL_KEY_PAD_SUBTRACT:
+        return Rml::Input::KI_SUBTRACT;
       case PUGL_KEY_LEFT:
         return Rml::Input::KI_LEFT;
       case PUGL_KEY_RIGHT:
@@ -405,5 +414,12 @@ uint64_t PluginWindow::getFrameCount() const {
 void PluginWindow::openGraph(std::optional<uint32_t> generator) {
   if (this->implementation->editor) {
     this->implementation->editor->openGraph(generator);
+  }
+}
+
+void PluginWindow::zoomCanvas(int steps) {
+  if (this->implementation->editor) {
+    this->implementation->editor->zoomCanvas(steps);
+    this->implementation->isDirty = true;
   }
 }

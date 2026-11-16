@@ -133,3 +133,55 @@ TEST_CASE_FIXTURE(EditorFixture, "Сетка холста закрывает в�
   this->dragTo(free, free + Rml::Vector2f(-100.0f, 75.0f));
   checkGrid();
 }
+
+TEST_CASE("С масштабом холста шаг сетки меняется, а толщина линий нет (D-119)") {
+  const float zoom = 0.5f;
+  const Rml::Vector2f size(GRID_PERIOD_DP * 2.0f, 50.0f);
+  const Rml::Mesh plain = buildGrid(size, 1.0f);
+  const Rml::Mesh zoomed = buildGrid(size, 1.0f, zoom);
+  const std::map<float, int> lines = findVerticalLines(zoomed, size.y);
+
+  CHECK(lines.size() == (size_t)(GRID_MAJOR_EVERY * 4));
+  CHECK(std::next(lines.begin())->first == doctest::Approx(GRID_CELL_DP * zoom));
+
+  // Полоска линии той же ширины: первая вершина и вторая по x у первой светлой полоски
+  CHECK(zoomed.vertices[1].position.x - zoomed.vertices[0].position.x == plain.vertices[1].position.x - plain.vertices[0].position.x);
+
+  for (const float pan : { 0.0f, 10.0f, -50.0f, 1000.5f }) {
+    const Rml::Vector2f offset = getGridOffset(Rml::Vector2f(pan, pan), zoom);
+
+    CAPTURE(pan);
+    CHECK(offset.x <= 0.0f);
+    CHECK(offset.x > -GRID_PERIOD_DP * zoom);
+    CHECK(periodRest(pan - offset.x, GRID_PERIOD_DP * zoom) < EPSILON);
+  }
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Сетка закрывает холст и идёт со схемой при любом масштабе (D-119)") {
+  Rml::Element* canvas = this->get("#canvas");
+  Rml::Element* grid = this->get("#grid");
+  Rml::Element* world = this->get("#world");
+  const Rml::Vector2f middle = this->center(canvas) + Rml::Vector2f(37.0f, -21.0f);
+
+  for (const int steps : { -5, -4, 3, 10 }) {
+    this->zoomAt(middle, steps);
+
+    const float zoom = this->view->getZoom();
+    const float period = GRID_PERIOD_DP * zoom;
+    const Rml::Vector2f canvasOffset = canvas->GetAbsoluteOffset(Rml::BoxArea::Padding);
+    const Rml::Vector2f gridOffset = grid->GetAbsoluteOffset(Rml::BoxArea::Border) - canvasOffset;
+    const Rml::Vector2f gridSize = grid->GetBox().GetSize(Rml::BoxArea::Padding);
+    const Rml::Vector2f canvasSize = canvas->GetBox().GetSize(Rml::BoxArea::Padding);
+    const Rml::Vector2f worldOffset = world->GetAbsoluteOffset(Rml::BoxArea::Border) - canvasOffset;
+
+    CAPTURE(zoom);
+    CHECK(grid->GetAttribute<float>(GRID_ZOOM_ATTRIBUTE, 0.0f) == zoom);
+    CHECK(gridSize.x == doctest::Approx(canvasSize.x + period));
+    CHECK(gridOffset.x <= 0.0f);
+    CHECK(gridOffset.y <= 0.0f);
+    CHECK(gridOffset.x + gridSize.x >= canvasSize.x);
+    CHECK(gridOffset.y + gridSize.y >= canvasSize.y);
+    CHECK(periodRest(worldOffset.x - gridOffset.x, period) < EPSILON);
+    CHECK(periodRest(worldOffset.y - gridOffset.y, period) < EPSILON);
+  }
+}

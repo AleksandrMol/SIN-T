@@ -1,5 +1,6 @@
 // Открывает окно редактора настоящего плагина и сохраняет кадр: так внешний вид проверяется без DAW.
-// Запуск: sint_editor_preview <кадр.ppm> [--open] [--preset файл] [--scale 1.5] [--resize ШxВ] [--hold секунды]
+// Запуск: sint_editor_preview <кадр.ppm> [--open] [--preset файл] [--scale 1.5] [--zoom шаги] [--resize ШxВ] [--hold секунды]
+// --zoom масштабирует холст на столько шагов Ctrl+= (отрицательные отдаляют)
 // --hold держит окно открытым: за это время в него можно отправить события мыши снаружи
 // --bench БЛОКИxМАРШРУТЫ собирает большую схему и меряет путь от правки до готового кадра с настоящим OpenGL
 // Только для разработки, в плагин не входит.
@@ -64,6 +65,7 @@ int main(int argc, char** argv) {
   bool isVoiceOpen = false;
   double scale = 1.0;
   int holdMilliseconds = 0;
+  int zoomSteps = 0;
   uint32_t resizeWidth = 0;
   uint32_t resizeHeight = 0;
   size_t benchBlocks = 0;
@@ -77,6 +79,8 @@ int main(int argc, char** argv) {
       presetPath = argv[++index];
     } else if (!std::strcmp(argv[index], "--scale") && index + 1 < argc) {
       scale = std::atof(argv[++index]);
+    } else if (!std::strcmp(argv[index], "--zoom") && index + 1 < argc) {
+      zoomSteps = std::atoi(argv[++index]);
     } else if (!std::strcmp(argv[index], "--hold") && index + 1 < argc) {
       holdMilliseconds = (int)(std::atof(argv[++index]) * 1000.0);
     } else if (!std::strcmp(argv[index], "--resize") && index + 1 < argc) {
@@ -165,6 +169,11 @@ int main(int argc, char** argv) {
       }
     }
 
+    pump(300);
+  }
+
+  if (zoomSteps != 0) {
+    my_plugin_get_editor_window(instance).zoomCanvas(zoomSteps);
     pump(300);
   }
 

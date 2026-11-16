@@ -20,6 +20,7 @@
 #include "../../gui/graphLayout/graphLayout.h"
 #include "../../gui/knob/knob.h"
 #include "../../gui/rmlRuntime/rmlRuntime.h"
+#include "../../gui/wireLayer/wireLayer.h"
 #include "../../plugin/plugin.h"
 #include "../../plugin/pluginEditorBackend.h"
 #include "./editorFixture.h"
@@ -348,6 +349,164 @@ TEST_CASE_FIXTURE(EditorFixture, "Потеря клавиатуры отпуск
   this->dragTo(title, title + Rml::Vector2f(10.0f, 10.0f));
 
   CHECK(this->model().findModule(output)->position.has_value());
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Ctrl+колесо масштабирует вокруг курсора в пределах 30–200 % (D-119)") {
+  const ModuleId output = this->model().getOutputId();
+  Rml::Element* block = this->block(output);
+  const Rml::Vector2f point = this->center(block) + Rml::Vector2f(-30.0f, 7.0f);
+  const Rml::Vector2f before = findScreenBox(block).offset;
+  const Rml::Vector2f size = findScreenBox(block).size;
+
+  this->zoomAt(point, 1);
+
+  // Точка под курсором осталась на месте, всё остальное растянулось от неё
+  CHECK(this->view->getZoom() == doctest::Approx(1.1f));
+  CHECK(findScreenBox(block).offset.x == doctest::Approx(point.x + (before.x - point.x) * 1.1f).epsilon(0.002));
+  CHECK(findScreenBox(block).offset.y == doctest::Approx(point.y + (before.y - point.y) * 1.1f).epsilon(0.002));
+  CHECK(findScreenBox(block).size.x == doctest::Approx(size.x * 1.1f));
+
+  this->zoomAt(point, -1);
+  CHECK(this->view->getZoom() == doctest::Approx(1.0f));
+  CHECK(findScreenBox(block).offset.x == doctest::Approx(before.x).epsilon(0.002));
+  CHECK(findScreenBox(block).offset.y == doctest::Approx(before.y).epsilon(0.002));
+
+  this->zoomAt(point, 30);
+  CHECK(this->view->getZoom() == doctest::Approx(2.0f));
+  this->zoomAt(point, -60);
+  CHECK(this->view->getZoom() == doctest::Approx(0.3f));
+
+  // Масштаб — вид, а не схема
+  CHECK_FALSE(this->model().findModule(output)->position.has_value());
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Масштаб свой у главного графа и у генератора, как прокрутка (D-119)") {
+  Rml::Element* world = this->get("#world");
+  const Rml::Vector2f middle = this->center(this->get("#canvas"));
+
+  this->zoomAt(middle, 3);
+
+  const float zoom = this->view->getZoom();
+
+  this->openGenerator();
+  CHECK(this->view->getZoom() == 1.0f);
+  CHECK(world->GetAttribute<float>(ZOOM_ATTRIBUTE, 0.0f) == 1.0f);
+
+  this->zoomAt(middle, -2);
+  this->view->openGraph(std::nullopt);
+  this->frame();
+  CHECK(this->view->getZoom() == zoom);
+  CHECK(world->GetAttribute<float>(ZOOM_ATTRIBUTE, 0.0f) == zoom);
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Ctrl+= и Ctrl+- масштабируют вокруг центра холста, без Ctrl ничего (D-119)") {
+  Rml::Element* canvas = this->get("#canvas");
+  Rml::Element* world = this->get("#world");
+  const Rml::Vector2f middle = this->center(canvas);
+  const Rml::Vector2f origin = world->GetAbsoluteOffset(Rml::BoxArea::Border);
+
+  this->context->ProcessKeyDown(Rml::Input::KI_OEM_PLUS, 0);
+  this->frame();
+  CHECK(this->view->getZoom() == 1.0f);
+
+  this->context->ProcessKeyDown(Rml::Input::KI_OEM_PLUS, Rml::Input::KM_CTRL);
+  this->frame();
+  CHECK(this->view->getZoom() == doctest::Approx(1.1f));
+
+  // Угол схемы отъехал от центра холста в 1,1 раза
+  CHECK(world->GetAbsoluteOffset(Rml::BoxArea::Border).x == doctest::Approx(middle.x + (origin.x - middle.x) * 1.1f).epsilon(0.002));
+
+  this->context->ProcessKeyDown(Rml::Input::KI_SUBTRACT, Rml::Input::KM_CTRL);
+  this->context->ProcessKeyDown(Rml::Input::KI_OEM_MINUS, Rml::Input::KM_CTRL);
+  this->frame();
+  CHECK(this->view->getZoom() == doctest::Approx(1.0f / 1.1f));
+
+  this->context->ProcessKeyDown(Rml::Input::KI_ADD, Rml::Input::KM_CTRL);
+  this->frame();
+  CHECK(this->view->getZoom() == doctest::Approx(1.0f));
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "При масштабе ручка крутится, блок переносится, модуль встаёт под курсор (D-119)") {
+  this->openGenerator();
+
+  const ModuleId filter = this->findModule("filter");
+  const float cutoff = this->value(filter, "cutoff");
+  Rml::Element* canvas = this->get("#canvas");
+
+  // Вокруг заголовка: он остаётся на месте и не уходит под край холста
+  this->zoomAt(this->center(this->block(filter)->QuerySelector(".block-title")), 5);
+
+  const float zoom = this->view->getZoom();
+
+  REQUIRE(zoom > 1.5f);
+
+  // Попадание по растянутой ручке: её центр на экране не там, где в раскладке
+  const Rml::Vector2f knob = this->center(this->knob(filter, "cutoff"));
+
+  this->dragTo(knob, knob + Rml::Vector2f(0.0f, -30.0f));
+  CHECK(this->value(filter, "cutoff") > cutoff);
+
+  // Блок идёт за мышью, а в модель ложится сдвиг в масштабе схемы
+  Rml::Element* block = this->block(filter);
+  const Rml::Vector2f title = this->center(block->QuerySelector(".block-title"));
+  const Rml::Vector2f before = findScreenBox(block).offset;
+
+  this->dragTo(title, title + Rml::Vector2f(60.0f, 40.0f));
+
+  const ModulePosition moved = *this->model().findModule(filter)->position;
+
+  CHECK(findScreenBox(block).offset.x == doctest::Approx(before.x + 60.0f).epsilon(0.002));
+  CHECK(findScreenBox(block).offset.y == doctest::Approx(before.y + 40.0f).epsilon(0.002));
+
+  this->dragTo(this->center(block->QuerySelector(".block-title")), this->center(block->QuerySelector(".block-title")) + Rml::Vector2f(60.0f, 0.0f));
+  CHECK(this->model().findModule(filter)->position->x == doctest::Approx(moved.x + 60.0f / zoom).epsilon(0.002));
+
+  // Новый модуль встаёт углом в точку правого клика
+  const Rml::Vector2f free = canvas->GetAbsoluteOffset(Rml::BoxArea::Border) + Rml::Vector2f(60.0f, canvas->GetBox().GetSize(Rml::BoxArea::Border).y - 40.0f);
+  const size_t count = this->model().getModules().size();
+
+  this->moveMouse(free);
+  this->press(RIGHT_BUTTON);
+  this->release(RIGHT_BUTTON);
+  this->clickMenu("LFO");
+  REQUIRE(this->model().getModules().size() == count + 1);
+
+  const ModuleId added = this->findModule("lfo");
+
+  CHECK(findScreenBox(this->block(added)).offset.x == doctest::Approx(free.x).epsilon(0.01));
+  CHECK(findScreenBox(this->block(added)).offset.y == doctest::Approx(free.y).epsilon(0.01));
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Провода идут к растянутым портам и толще в той же мере (D-119)") {
+  this->openGenerator();
+
+  const ModuleId filter = this->findModule("filter");
+  WireLayer* wires = dynamic_cast<WireLayer*>(this->get("#wires"));
+  const auto findWire = [&] {
+    for (size_t index = 0; index < wires->getWires().size(); index++) {
+      if (wires->getWires()[index].to == this->port(filter, "in", "input")) {
+        return index;
+      }
+    }
+
+    FAIL("Нет провода в фильтр");
+    return (size_t)0;
+  };
+
+  this->context->Render();
+  this->zoomAt(wires->findMiddle(findWire()), 6);
+  this->context->Render();
+
+  const Rml::Vector2f middle = wires->findMiddle(findWire());
+
+  // Клик по середине провода попадает в него: середина посчитана по растянутым концам
+  this->moveMouse(middle);
+  this->press();
+  this->release();
+  CHECK_FALSE(this->get("#wire-remove")->IsClassSet("hidden"));
+
+  this->context->Render();
+  CHECK(wires->getMesh() == wires->buildMesh());
 }
 
 TEST_CASE_FIXTURE(EditorFixture, "Любое нажатие мыши в окне забирает клавиатуру у DAW (D-116)") {

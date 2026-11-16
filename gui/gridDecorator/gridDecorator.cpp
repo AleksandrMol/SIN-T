@@ -11,10 +11,10 @@ namespace {
   const Rml::Colourb MINOR_COLOR(96, 136, 178, 26);
   const Rml::Colourb MAJOR_COLOR(110, 156, 204, 46);
 
-  float wrapPan(float pan) {
-    const float rest = std::fmod(pan, GRID_PERIOD_DP);
+  float wrapPan(float pan, float period) {
+    const float rest = std::fmod(pan, period);
 
-    return rest > 0.0f ? rest - GRID_PERIOD_DP : rest;
+    return rest > 0.0f ? rest - period : rest;
   }
 
   struct GridData {
@@ -33,7 +33,8 @@ namespace {
 
         const Rml::RenderBox box = element->GetRenderBox(paintArea);
         const float scale = Rml::ElementUtilities::GetDensityIndependentPixelRatio(element);
-        auto* data = new GridData{ renderManager->MakeGeometry(buildGrid(box.GetFillSize(), scale)), box.GetFillOffset() };
+        const float zoom = element->GetAttribute<float>(GRID_ZOOM_ATTRIBUTE, 1.0f);
+        auto* data = new GridData{ renderManager->MakeGeometry(buildGrid(box.GetFillSize(), scale, zoom)), box.GetFillOffset() };
 
         return reinterpret_cast<Rml::DecoratorDataHandle>(data);
       }
@@ -55,13 +56,15 @@ namespace {
   };
 }
 
-Rml::Vector2f getGridOffset(Rml::Vector2f pan) {
-  return Rml::Vector2f(wrapPan(pan.x), wrapPan(pan.y));
+Rml::Vector2f getGridOffset(Rml::Vector2f pan, float zoom) {
+  const float period = GRID_PERIOD_DP * zoom;
+
+  return Rml::Vector2f(wrapPan(pan.x, period), wrapPan(pan.y, period));
 }
 
-Rml::Mesh buildGrid(Rml::Vector2f size, float scale) {
+Rml::Mesh buildGrid(Rml::Vector2f size, float scale, float zoom) {
   MeshBuilder builder;
-  const float cell = GRID_CELL_DP * scale;
+  const float cell = GRID_CELL_DP * scale * zoom;
   const float width = std::max(1.0f, std::round(scale));
 
   if (cell < width * 2.0f) {
