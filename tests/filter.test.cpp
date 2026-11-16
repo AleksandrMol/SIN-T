@@ -280,3 +280,26 @@ TEST_CASE("Mix, Level и Pan эффекта (D-109, D-111)") {
 
   CHECK(toLevelGain(100.0f) == 1.0f);
 }
+
+TEST_CASE("Res на 6 дБ/окт: подъём на срезе как у 12 дБ/окт, наклон прежний (D-113)") {
+  for (const FILTER_TYPE type : { FILTER_TYPE::LOW_PASS, FILTER_TYPE::HIGH_PASS }) {
+    CAPTURE((int)type);
+
+    FilterSettings resonant = withType(type, 1);
+    FilterSettings reference = withType(type, 2);
+    resonant.set(RES, 100.0f);
+    reference.set(RES, 100.0f);
+    CHECK(measureDb(resonant, CUTOFF_HZ) == doctest::Approx(measureDb(reference, CUTOFF_HZ)).epsilon(0.03));
+
+    // Половина Res даёт промежуточный пик: ручка работает на всём ходу
+    FilterSettings middle = withType(type, 1);
+    middle.set(RES, 50.0f);
+    const float middleDb = measureDb(middle, CUTOFF_HZ);
+    CHECK(middleDb > 3.0f);
+    CHECK(middleDb < measureDb(resonant, CUTOFF_HZ) - 3.0f);
+
+    // Узкий подъём не меняет наклон вдали от среза
+    const float far = type == FILTER_TYPE::LOW_PASS ? 8.0f * CUTOFF_HZ : CUTOFF_HZ / 8.0f;
+    CHECK(measureDb(resonant, far) == doctest::Approx(measureDb(withType(type, 1), far)).epsilon(0.05));
+  }
+}

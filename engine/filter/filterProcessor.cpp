@@ -53,6 +53,17 @@ namespace {
     return (float)std::tan(std::numbers::pi * limited / sampleRate);
   }
 
+  /**
+   * Горб резонанса у фильтров первого порядка (D-113): во сколько раз подъём на срезе больше 1, минус 1.
+   * Вместе со звеном первого порядка (−3 дБ на срезе) пик выходит таким же, как у 12 дБ/окт при том же Res:
+   * √2·Q = (MAX_Q·√2)^Res. При Res 0 ровно 0, и звук прежний бит в бит
+   */
+  float toBellAmount(float res) {
+    const double amount = std::clamp((double)res / PERCENT, 0.0, 1.0);
+
+    return (float)(std::pow(MAX_Q * std::numbers::sqrt2, amount) - 1.0);
+  }
+
   float pickOutput(FILTER_TYPE type, float in, const SvfOutput& out, float k) {
     switch (type) {
       case FILTER_TYPE::LOW_PASS:
@@ -173,6 +184,9 @@ void FilterProcessor::process(const ProcessChunk& chunk) {
   const bool hasOnePole = !isBand && !isLegacy && order % 2 == 1;
   const uint32_t stageCount = isBand ? order : order / 2;
 
+  // Звено первого порядка резонировать не может: резонанс у 6 дБ/окт — подъём на срезе отдельным звеном (D-113)
+  const bool hasBell = !isBand && order == 1;
+
   // Звенья, которые сейчас не нужны, очищаются: при включении они начнут с тишины
   if (type != this->lastType || order != this->lastOrder) {
     for (Channel& channel : this->channels) {
@@ -205,7 +219,7 @@ void FilterProcessor::process(const ProcessChunk& chunk) {
   const ParameterRamp alpha = isLegacy
     ? ParameterRamp{ this->channels[0].legacy.getAlpha(frequency.start), this->channels[0].legacy.getAlpha(frequency.end) }
     : ParameterRamp{ 0.0f, 0.0f };
-  const ParameterRamp gain = !isLegacy
+  const ParameterRamp gain = stageCount > 0 || hasOnePole || hasBell
     ? ParameterRamp{ toSvfGain(frequency.start, this->sampleRate), toSvfGain(frequency.end, this->sampleRate) }
     : ParameterRamp{ 0.0f, 0.0f };
 
@@ -214,6 +228,10 @@ void FilterProcessor::process(const ProcessChunk& chunk) {
     ? BAND_DAMPING
     : getButterworthDamping(order, stageCount - 1);
   const ParameterRamp resonantDamping = { toResonantDamping(resonantBase, res.start), toResonantDamping(resonantBase, res.end) };
+
+  const ParameterRamp bellAmount = hasBell
+    ? ParameterRamp{ toBellAmount(res.start), toBellAmount(res.end) }
+    : ParameterRamp{ 0.0f, 0.0f };
 
   std::array<float, MAX_FILTER_ORDER> fixedDamping{};
   for (uint32_t stage = 0; stage < stageCount; stage++) {
@@ -236,6 +254,8 @@ void FilterProcessor::process(const ProcessChunk& chunk) {
 
     const float legacyAlpha = isLegacy ? chunk.at(alpha, frame) : 0.0f;
     const float onePoleCoefficient = hasOnePole ? OnePole::getCoefficient(g) : 0.0f;
+    const SvfCoefficients bell = hasBell ? Svf::getCoefficients(g, kRes) : SvfCoefficients{};
+    const float bellGain = hasBell ? chunk.at(bellAmount, frame) : 0.0f;
 
     for (uint32_t index = 0; index < 2; index++) {
       Channel& channel = this->channels[index];
@@ -248,6 +268,12 @@ void FilterProcessor::process(const ProcessChunk& chunk) {
       if (hasOnePole) {
         const float low = channel.onePole.process(value, onePoleCoefficient);
         value = type == FILTER_TYPE::HIGH_PASS ? value - low : low;
+      }
+
+      // Подъём на срезе: нормированная полоса, умноженная на bellGain. Звено 0 у порядка 1 больше ни для чего не нужно
+      if (hasBell) {
+        const SvfOutput out = channel.stages[0].process(value, bell);
+        value += bellGain * bell.k * out.band;
       }
 
       for (uint32_t stage = 0; stage < stageCount; stage++) {
