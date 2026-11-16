@@ -6,7 +6,7 @@ const char* const EDITOR_DOCUMENT = R"RML(
 <head>
 <title>SIN-T</title>
 <style>
-  body, div, wire-layer, knob, value-field, wave-screen { display: block; }
+  body, div, wire-layer, knob, value-field, wave-screen, filter-screen { display: block; }
   input { display: inline-block; }
 
   /*
@@ -213,6 +213,36 @@ R"RML(
   .knob-row { display: flex; flex-direction: row; justify-content: center; margin-top: 4dp; }
   .osc-face .knob-cell { width: 46dp; }
   .knob-divider { width: 0; margin: 4dp 3dp 8dp; border-left: 1dp #0b0d10; border-right: 1dp #ffffff14; }
+
+  /*
+    Лицевая сторона фильтра (D-112): тип и крутизна переключаются стрелками, как волна осциллятора,
+    Key track — кнопка с клавиатурой. Спрятанный переключатель крутизны место сохраняет: высота блока одна при любом типе
+  */
+  .module-face { flex-direction: column; flex-wrap: nowrap; padding: 6dp 6dp 2dp; }
+  .step-select { display: flex; flex-direction: row; align-items: center; flex: 1 1 0dp; height: 20dp; }
+  .module-face > .step-select { flex: 0 0 auto; margin-bottom: 4dp; }
+  .step-select.is-hidden { visibility: hidden; }
+  .field.step-name { height: 20dp; margin: 0 4dp; background-color: #00000000; decorator: plate(display 3dp none); }
+  .field.step-name:hover { decorator: linear-gradient(180deg, #ffffff10 0%, #ffffff10 100%), plate(display 3dp none); }
+  .field.step-name.legal { decorator: linear-gradient(180deg, #f0923a38 0%, #f0923a38 100%), plate(display 3dp none); }
+  .step-name .field-value { text-align: center; }
+  .face-screen { padding: 3dp; decorator: plate(display 4dp none); }
+  .filter-screen { height: 66dp; }
+  .filter-options { display: flex; flex-direction: row; align-items: center; height: 20dp; margin-top: 4dp; }
+  .toggle-button {
+    flex: 0 0 30dp; height: 20dp; margin-left: 6dp; box-sizing: border-box; padding: 4dp 0 0 6dp;
+    decorator: plate(button 2dp none); cursor: pointer;
+  }
+  .toggle-button:hover { decorator: plate(button-hover 2dp none); }
+  .toggle-button:active { decorator: plate(button-active 2dp none); }
+  .keys-icon { position: relative; width: 18dp; height: 12dp; box-sizing: border-box; border: 1dp #7f8896; border-radius: 1dp; background-color: #c9d0da30; }
+  .toggle-button.is-on .keys-icon { border-color: #9fc4f5; background-color: #3d8de880; }
+  .black-key { position: absolute; top: 0; width: 3dp; height: 6dp; background-color: #7f8896; }
+  .toggle-button.is-on .black-key { background-color: #9fc4f5; }
+  .key-0 { left: 2dp; }
+  .key-1 { left: 7dp; }
+  .key-2 { left: 12dp; }
+  .module-face .knob-cell { width: 46dp; }
 
   /*
     Порт — гнездо в металле (D-100): оправа с фаской, свет сверху слева, внутри цветной сердечник.

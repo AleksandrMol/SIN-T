@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <complex>
 #include <cstdint>
 
 #include "../moduleDescriptor/moduleDescriptor.h"
@@ -21,6 +22,34 @@ enum class FILTER_TYPE {
 
 // Наибольший порядок: 48 дБ/окт, по 6 дБ/окт на порядок (D-110)
 constexpr uint32_t MAX_FILTER_ORDER = 8;
+
+/**
+ * Настройка фильтра, от которой зависит его кривая: для экрана (D-094). Pan и Key track кривую не меняют
+ */
+struct FilterShape {
+  FILTER_TYPE type = FILTER_TYPE::LOW_PASS;
+  uint32_t order = 1;
+  float cutoff = 1000.0f;
+  float res = 0.0f; // %
+  float mix = 100.0f; // %
+  float level = 100.0f; // Условные единицы (D-109)
+};
+
+/**
+ * Настройка фильтра из значений параметров модуля в реальных единицах
+ */
+FilterShape readFilterShape(const ParameterValues& values);
+
+/**
+ * Усиление фильтра в дБ на частоте frequency: по тем же звеньям и формулам, что и звук, вместе с Mix и Level.
+ * Частота дискретизации нужна, потому что звенья цифровые и у Найквиста кривая отличается от аналоговой
+ */
+double getFilterResponseDb(const FilterShape& shape, double frequency, double sampleRate);
+
+/**
+ * Есть ли у типа фильтра крутизна. Пока у всех, но будущий тип может её не иметь, и редактор тогда прячет переключатель (D-110)
+ */
+bool hasFilterSlope(FILTER_TYPE type);
 
 /**
  * Затухание k = 1/Q звена второго порядка в фильтре Баттерворта порядка order (D-111).

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "../../engine/filter/filterProcessor.h"
 #include "../../engine/oscillator/oscillatorProcessor.h"
 
 namespace {
@@ -20,6 +21,7 @@ namespace {
   constexpr float OPEN_BUTTON_HEIGHT = 34.0f;
   constexpr float STUB_NOTE_HEIGHT = 28.0f;
   constexpr float OSCILLATOR_BODY_HEIGHT = 216.0f; // Своя лицевая сторона (D-108)
+  constexpr float FILTER_BODY_HEIGHT = 204.0f; // Своя лицевая сторона (D-112)
 
   bool isOnCanvas(const ModuleInstance& module, std::optional<ModuleId> graph) {
     return module.owner == graph && module.descriptor->role != MODULE_ROLE::MACROS;
@@ -69,6 +71,11 @@ float getBlockHeight(const ModuleInstance& module) {
   // Своя лицевая сторона (D-108), её строит EditorScene::buildOscillatorFace
   if (descriptor.type == OSCILLATOR_DESCRIPTOR.type) {
     return FRAME_HEIGHT + OSCILLATOR_BODY_HEIGHT;
+  }
+
+  // Своя лицевая сторона (D-112), её строит EditorScene::buildFilterFace
+  if (descriptor.type == FILTER_DESCRIPTOR.type) {
+    return FRAME_HEIGHT + FILTER_BODY_HEIGHT;
   }
 
   const uint32_t rows = ((uint32_t)descriptor.parameters.size() + KNOBS_PER_ROW - 1) / KNOBS_PER_ROW;

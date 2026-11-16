@@ -684,14 +684,16 @@ void EditorView::promptKnobValue(const KnobView& view) {
  * Стрелка переключателя (D-108): соседняя ступень, после последней снова первая
  */
 void EditorView::stepParameter(ModuleId module, const std::string& parameter, int step) {
-  const KnobView* view = this->scene.findKnob(ModTarget{ module, parameter });
+  // Описание берётся у модуля, а не у ручки: у кнопки Key track ручки нет
+  const ModuleInstance* instance = this->backend.getModel().findModule(module);
+  const ParameterDescriptor* found = instance ? findByKey(instance->descriptor->parameters, parameter) : nullptr;
 
-  if (!view) {
+  if (!found || !found->isStepped) {
     return;
   }
 
-  const ParameterDescriptor& descriptor = *view->parameter;
-  const float real = this->backend.getModel().findModule(module)->parameters.at(parameter);
+  const ParameterDescriptor& descriptor = *found;
+  const float real = instance->parameters.at(parameter);
   const int count = (int)std::lround(descriptor.maxValue - descriptor.minValue) + 1;
   const int index = (int)std::lround(real - descriptor.minValue);
   const int next = ((index + step) % count + count) % count;

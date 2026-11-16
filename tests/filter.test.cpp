@@ -303,3 +303,38 @@ TEST_CASE("Res на 6 дБ/окт: подъём на срезе как у 12 д�
     CHECK(measureDb(resonant, far) == doctest::Approx(measureDb(withType(type, 1), far)).epsilon(0.05));
   }
 }
+
+TEST_CASE("Кривая для экрана совпадает со звуком фильтра (D-094)") {
+  for (int type = 0; type < 4; type++) {
+    for (uint32_t order = 1; order <= MAX_FILTER_ORDER; order++) {
+      for (const float res : { 0.0f, 60.0f }) {
+        CAPTURE(type);
+        CAPTURE(order);
+        CAPTURE(res);
+
+        FilterSettings settings = withType((FILTER_TYPE)type, order);
+        settings.set(RES, res).set(MIX, 70.0f).set(LEVEL, 140.0f);
+        const FilterShape shape = {
+          .type = (FILTER_TYPE)type, .order = order, .cutoff = CUTOFF_HZ, .res = res, .mix = 70.0f, .level = 140.0f,
+        };
+
+        for (const float frequency : { 125.0f, 700.0f, 1000.0f, 1400.0f, 8000.0f }) {
+          CAPTURE(frequency);
+          const double expected = getFilterResponseDb(shape, frequency, SAMPLE_RATE);
+
+          // Глубже −60 дБ на слух уже всё равно, и там мешает точность float
+          if (expected > -60.0) {
+            CHECK(measureDb(settings, frequency) == doctest::Approx(expected).epsilon(0.01).scale(1.0));
+          }
+        }
+      }
+    }
+  }
+
+  ParameterValues values = { { "filterType", 2.0f }, { "slope", 3.0f }, { "cutoff", 500.0f } };
+  const FilterShape read = readFilterShape(values);
+  CHECK(read.type == FILTER_TYPE::BAND_PASS);
+  CHECK(read.order == 4);
+  CHECK(read.cutoff == 500.0f);
+  CHECK(read.mix == 100.0f);
+}

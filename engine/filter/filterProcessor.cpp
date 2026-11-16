@@ -141,6 +141,87 @@ const ModuleDescriptor FILTER_DESCRIPTOR = {
   .createProcessor = createFilterProcessor,
 };
 
+FilterShape readFilterShape(const ParameterValues& values) {
+  FilterShape shape;
+  const auto read = [&values](const char* key, float fallback) {
+    const auto found = values.find(key);
+    return found != values.end() ? found->second : fallback;
+  };
+
+  shape.type = (FILTER_TYPE)std::clamp((int)std::lround(read("filterType", 0.0f)), 0, 3);
+  shape.order = (uint32_t)std::clamp((int)std::lround(read("slope", 0.0f)), 0, (int)MAX_FILTER_ORDER - 1) + 1;
+  shape.cutoff = read("cutoff", shape.cutoff);
+  shape.res = read("res", shape.res);
+  shape.mix = read("mix", shape.mix);
+  shape.level = read("level", shape.level);
+
+  return shape;
+}
+
+bool hasFilterSlope(FILTER_TYPE) {
+  return true;
+}
+
+double getFilterResponseDb(const FilterShape& shape, double frequency, double sampleRate) {
+  using Complex = std::complex<double>;
+
+  const bool isBand = shape.type == FILTER_TYPE::BAND_PASS || shape.type == FILTER_TYPE::NOTCH;
+  const bool isLegacy = shape.type == FILTER_TYPE::LOW_PASS && shape.order == 1;
+  const bool hasOnePole = !isBand && !isLegacy && shape.order % 2 == 1;
+  const bool hasBell = !isBand && shape.order == 1;
+  const uint32_t stageCount = isBand ? shape.order : shape.order / 2;
+
+  // Звенья SVF и звено первого порядка — билинейное преобразование аналоговых: s = jΩ, Ω = tan(πf/fs)/g
+  const double g = toSvfGain(shape.cutoff, sampleRate);
+  const Complex s(0.0, std::tan(std::numbers::pi * std::min(frequency, MAX_CUTOFF_RATIO * sampleRate) / sampleRate) / g);
+  const auto lowPass = [&s](double k) { return 1.0 / (s * s + k * s + 1.0); };
+
+  const double resonantBase = isBand || stageCount == 0 ? BAND_DAMPING : getButterworthDamping(shape.order, stageCount - 1);
+  const double resonantDamping = toResonantDamping(resonantBase, shape.res);
+  Complex response = 1.0;
+
+  if (isLegacy) {
+    // Прежний однополюсный фильтр: y[n] = y[n-1] + α(x[n] − y[n-1])
+    const double alpha = 1.0 - std::exp(-2.0 * std::numbers::pi * (double)shape.cutoff / sampleRate);
+    const Complex zInverse = std::polar(1.0, -2.0 * std::numbers::pi * frequency / sampleRate);
+    response *= alpha / (1.0 - (1.0 - alpha) * zInverse);
+  }
+
+  if (hasOnePole) {
+    const Complex low = 1.0 / (s + 1.0);
+    response *= shape.type == FILTER_TYPE::HIGH_PASS ? 1.0 - low : low;
+  }
+
+  if (hasBell) {
+    response *= 1.0 + (double)toBellAmount(shape.res) * resonantDamping * s * lowPass(resonantDamping);
+  }
+
+  for (uint32_t stage = 0; stage < stageCount; stage++) {
+    const double k = isBand || stage + 1 == stageCount ? resonantDamping : (double)getButterworthDamping(shape.order, stage);
+    const Complex low = lowPass(k);
+
+    switch (shape.type) {
+      case FILTER_TYPE::LOW_PASS:
+        response *= low;
+        break;
+      case FILTER_TYPE::HIGH_PASS:
+        response *= s * s * low;
+        break;
+      case FILTER_TYPE::BAND_PASS:
+        response *= k * s * low;
+        break;
+      case FILTER_TYPE::NOTCH:
+        response *= (s * s + 1.0) * low;
+        break;
+    }
+  }
+
+  const double wet = std::clamp((double)shape.mix / PERCENT, 0.0, 1.0);
+  const double magnitude = std::abs((double)toLevelGain(shape.level) * (wet * response + (1.0 - wet)));
+
+  return 20.0 * std::log10(std::max(magnitude, 1e-12));
+}
+
 float getButterworthDamping(uint32_t order, uint32_t stage) {
   // Пары полюсов фильтра Баттерворта: Q = 1/(2·cos θ), то есть k = 2·cos θ
   const double angle = order % 2 == 0
