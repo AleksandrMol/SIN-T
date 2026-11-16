@@ -64,24 +64,14 @@ cmake --install build --prefix ~/.clap
 cmake --build build --target update_golden       # только при намеренном изменении звука, см. docs/VERIFICATION.md
 ```
 
-- g++, C++23 без расширений GNU, `-Wall -Wextra -Wpedantic`, сборка без предупреждений. Сборка по умолчанию — `RelWithDebInfo`.
-- `-DSINT_BUILD_TESTS=OFF` без тестов, `-DSINT_BUILD_GUI=OFF` без редактора и его зависимостей, `-DSINT_WERROR=ON` предупреждения как ошибки.
 - Новые `.cpp` добавляются в `CMakeLists.txt` явным списком.
-- Зависимости закреплены версией и SHA256, редакторные описаны в `cmake/gui-dependencies.cmake`. Заголовки CLAP в `clap/` не редактировать.
+- Заголовки CLAP в `clap/` не редактировать.
 - На машине: `git clone` с GitHub через прокси падает, `curl` и архивы работают; `dnf` не работает; `libstdc++-static`, `valgrind`, `Xvfb`, `xdotool`, `clap-validator` не установлены, `gdb` есть.
 
 ## Структура
 
-- `engine/` — всё без DAW и окна. Одна сущность на папку.
-  - Модель: `modelTypes`, `command`, `synthModel`, `preset`, `presetMigration`, `defaultPreset`, `sessionState`, `presetLibrary`, `slotTable` (со `SlotInbox` и `SlotOutbox`).
-  - Описания: `parameterDescriptor`, `moduleDescriptor`, `moduleRegistry`, `builtinModules`, `moduleCatalog` (список всех модулей).
-  - Исполнение: `engine`, `executionPlan`, `planExchange`, `modulationPlan`, `modulationCompiler`, `voicePool`, `generator`, `moduleProcessor`, `stubProcessor`.
-  - Модули: `oscillator`, `filter`, `amp`, `env`, `lfo`, `macros`.
-- `plugin/` — CLAP: `parameters.cpp` (значения от хоста), `editing.cpp` (правки со стороны плагина), `pluginEditorBackend` (плагин для редактора), `editor.cpp` (`clap.gui`, таймер), `noEditor.cpp` (сборки без окна).
-- `gui/` — редактор: `editorView` (мышь в команды, какой граф показан), `editorScene` (модель в элементы, как render), `editorOverlays` (меню, ввод текста, сообщение), `elementTools` (мелкие функции для элементов), `editorDocument` (разметка и стили), `editorBackend` (контракт с плагином), `graphLayout`, `knob`, `wireLayer`, `wireGeometry`, `meshBuilder`, `rmlRuntime`, `pluginWindow`. `plateDecorator` и `gridDecorator` (свои декораторы пластин металла и сетки холста, D-096, D-098). Картинки, посчитанные кодом (`textureImage`): `metalTextures` (текстуры металла) и `logoImage` (логотип, D-095), рендерер окна отдаёт их по именам `sint:...` из стилей.
-- `tests/` — doctest, `<тема>.test.cpp`. `modelFixture.h` — тестовые модули, `allocationCounter` — счётчик памяти в аудиопотоке. `parameters.test.cpp` — полный плагин через CLAP с записывающим хостом, `liveChanges.test.cpp` — правки под звук, `gui/editor.test.cpp` — настоящий RmlUi и плагин с пустой отрисовкой, мышь идёт через те же вызовы, что и в окне (стенд в `gui/editorFixture.h`). `gui/viewUpdate.test.cpp` — вид после случайных правок совпадает с построенным заново. `golden/` — эталоны звука.
-- `tools/` — `offlineHost`, `wav`, `render`, `editorPreview`, `editorBench`, `goldenScenarios` (сценарии эталонов), `updateGolden`. `examples/` — пресеты, проверяются тестом. `prototypes/gui-rmlui/` — старый прототип, нужен только ради `test_host`.
-- `scripts/` — `check.sh` (полная проверка), `checkLibVersions.sh` (версии библиотек). `.github/workflows/check.yml` — CI.
+- `engine/` — всё без DAW и окна. `plugin/` — CLAP, `gui/` — редактор, `tests/` — doctest, `tools/` — офлайн-хост и утилиты, `scripts/` — проверки.
+- `prototypes/gui-rmlui/` — старый прототип, нужен только ради `test_host`.
 
 Новый модуль: `engine/<name>/<name>Processor.{h,cpp}` с описанием, строка в `moduleCatalog`, `.cpp` в `CMakeLists.txt`. Ручки, порты и матрица появятся сами (ТЗ §12).
 
