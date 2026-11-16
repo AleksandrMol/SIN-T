@@ -60,6 +60,7 @@ add_library(sint_engine STATIC
   engine/amp/ampProcessor.cpp
   engine/builtinModules/builtinModules.cpp
   engine/defaultPreset/defaultPreset.cpp
+  engine/effect/effect.cpp
   engine/engine/engine.cpp
   engine/env/envProcessor.cpp
   engine/executionPlan/executionPlan.cpp
@@ -73,6 +74,7 @@ add_library(sint_engine STATIC
   engine/moduleCatalog/moduleCatalog.cpp
   engine/moduleDescriptor/moduleDescriptor.cpp
   engine/moduleRegistry/moduleRegistry.cpp
+  engine/onePole/onePole.cpp
   engine/oscillator/oscillator.cpp
   engine/oscillator/oscillatorProcessor.cpp
   engine/parameterDescriptor/parameterDescriptor.cpp
@@ -86,6 +88,7 @@ add_library(sint_engine STATIC
   engine/slotTable/slotOutbox.cpp
   engine/slotTable/slotTable.cpp
   engine/stubProcessor/stubProcessor.cpp
+  engine/svf/svf.cpp
   engine/synthModel/synthModel.cpp
   engine/voicePool/voicePool.cpp
   tools/tools.cpp
@@ -129,6 +132,7 @@ if(SINT_BUILD_GUI)
     gui/editorView/editorView.cpp
     gui/elementTools/elementTools.cpp
     gui/graphLayout/graphLayout.cpp
+    gui/filterScreen/filterScreen.cpp
     gui/gridDecorator/gridDecorator.cpp
     gui/knob/knob.cpp
     gui/logoImage/logoImage.cpp
@@ -266,6 +270,7 @@ if(SINT_BUILD_TESTS)
     add_executable(sint_gui_tests
       tests/gui/main.cpp
       tests/gui/editor.test.cpp
+      tests/gui/filterFace.test.cpp
       tests/gui/gridDecorator.test.cpp
       tests/gui/logoImage.test.cpp
       tests/gui/meshBuilder.test.cpp

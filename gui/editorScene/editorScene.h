@@ -4,6 +4,7 @@
 
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -11,6 +12,7 @@
 #include "../../engine/modelTypes/modelTypes.h"
 #include "../editorBackend/editorBackend.h"
 
+class FilterScreen;
 class ParameterControl;
 class WaveScreen;
 class WireLayer;
@@ -38,6 +40,24 @@ struct ScreenView {
   ModuleId module;
   const ParameterDescriptor* wave;
   const ParameterDescriptor* phase;
+};
+
+/**
+ * Экран фильтра (D-112) и переключатель крутизны: его прячут типы без крутизны (D-110)
+ */
+struct FilterScreenView {
+  FilterScreen* screen;
+  ModuleId module;
+  Rml::Element* slopeSelect;
+};
+
+/**
+ * Кнопка-переключатель ступенчатого параметра с двумя ступенями: Key track фильтра. Включённая подсвечена
+ */
+struct ToggleView {
+  Rml::Element* button;
+  ModuleId module;
+  const ParameterDescriptor* parameter;
 };
 
 struct RouteView {
@@ -105,6 +125,8 @@ class EditorScene final {
     std::map<ModuleId, ModulePosition> layout; // Авторасстановка зависит только от структуры, поэтому считается при перестройке
     std::vector<KnobView> knobs;
     std::vector<ScreenView> screens;
+    std::vector<FilterScreenView> filterScreens;
+    std::vector<ToggleView> toggles;
     std::vector<RouteView> routes;
     std::map<ModuleId, Rml::Element*> blocks;
     std::vector<Rml::Element*> ports;
@@ -112,6 +134,8 @@ class EditorScene final {
 
     void refreshKnob(KnobView& view);
     void refreshScreen(const ScreenView& view);
+    void refreshFilterScreen(const FilterScreenView& view);
+    void refreshToggle(const ToggleView& view);
     void refreshRoute(RouteView& view);
 
     void buildBreadcrumbs();
@@ -123,6 +147,8 @@ class EditorScene final {
     void addParameterMarks(Rml::Element* cell, const ModuleInstance& module, const ParameterDescriptor& parameter);
     void addStepButton(Rml::Element* parent, ModuleId module, const std::string& parameter, int step, const std::string& text);
     void buildOscillatorFace(Rml::Element* body, const ModuleInstance& module);
+    void buildFilterFace(Rml::Element* body, const ModuleInstance& module);
+    void buildRemainingKnobs(Rml::Element* body, const ModuleInstance& module, const std::set<std::string>& placed);
     void buildPorts(Rml::Element* block, const ModuleInstance& module);
     Rml::Element* addPort(Rml::Element* parent, ModuleId module, const std::string& port, const std::string& className);
     void buildWires();

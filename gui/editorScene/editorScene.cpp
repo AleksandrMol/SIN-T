@@ -6,9 +6,11 @@
 #include <cstdint>
 #include <set>
 
+#include "../../engine/filter/filterProcessor.h"
 #include "../../engine/oscillator/oscillatorProcessor.h"
 #include "../../engine/slotTable/slotTable.h"
 #include "../elementTools/elementTools.h"
+#include "../filterScreen/filterScreen.h"
 #include "../graphLayout/graphLayout.h"
 #include "../knob/knob.h"
 #include "../valueField/valueField.h"
@@ -100,6 +102,8 @@ void EditorScene::rebuild(std::optional<ModuleId> graph) {
   this->graph = graph;
   this->knobs.clear();
   this->screens.clear();
+  this->filterScreens.clear();
+  this->toggles.clear();
   this->routes.clear();
   this->blocks.clear();
   this->ports.clear();
@@ -126,6 +130,14 @@ void EditorScene::refresh(const Rml::Element* heldBlock) {
 
   for (const ScreenView& view : this->screens) {
     this->refreshScreen(view);
+  }
+
+  for (const FilterScreenView& view : this->filterScreens) {
+    this->refreshFilterScreen(view);
+  }
+
+  for (const ToggleView& view : this->toggles) {
+    this->refreshToggle(view);
   }
 
   for (const auto& [id, block] : this->blocks) {
@@ -186,6 +198,27 @@ void EditorScene::refreshScreen(const ScreenView& view) {
   const ParameterValues& values = this->backend.getModel().findModule(view.module)->parameters;
 
   view.screen->setShape((WAVE_TYPE)std::lround(values.at(view.wave->key)), toNormalized(*view.phase, values.at(view.phase->key)));
+}
+
+void EditorScene::refreshFilterScreen(const FilterScreenView& view) {
+  const FilterShape shape = readFilterShape(this->backend.getModel().findModule(view.module)->parameters);
+  const bool hasSlope = hasFilterSlope(shape.type);
+
+  view.screen->setShape(shape);
+
+  // Прятать через visibility, а не display: высота блока не должна зависеть от типа фильтра
+  if (view.slopeSelect->IsClassSet("is-hidden") == hasSlope) {
+    view.slopeSelect->SetClass("is-hidden", !hasSlope);
+  }
+}
+
+void EditorScene::refreshToggle(const ToggleView& view) {
+  const float value = this->backend.getModel().findModule(view.module)->parameters.at(view.parameter->key);
+  const bool isOn = value > view.parameter->minValue;
+
+  if (view.button->IsClassSet("is-on") != isOn) {
+    view.button->SetClass("is-on", isOn);
+  }
 }
 
 void EditorScene::refreshRoute(RouteView& view) {
@@ -304,6 +337,8 @@ void EditorScene::buildBlock(const ModuleInstance& module, ModulePosition positi
     addElement(block, "div", "block-note", "Unknown module");
   } else if (descriptor.type == OSCILLATOR_DESCRIPTOR.type) {
     this->buildOscillatorFace(body, module);
+  } else if (descriptor.type == FILTER_DESCRIPTOR.type) {
+    this->buildFilterFace(body, module);
   } else {
     for (const ParameterDescriptor& parameter : descriptor.parameters) {
       this->buildKnob(body, module, parameter);
@@ -448,6 +483,14 @@ void EditorScene::buildOscillatorFace(Rml::Element* body, const ModuleInstance& 
   addKnob(knobs, "pan");
   addKnob(knobs, "level");
 
+  this->buildRemainingKnobs(body, module, placed);
+}
+
+/**
+ * Параметр, которому на своей лицевой стороне не нашлось места, всё равно получает ручку в ряду ниже:
+ * так он не пропадёт из редактора
+ */
+void EditorScene::buildRemainingKnobs(Rml::Element* body, const ModuleInstance& module, const std::set<std::string>& placed) {
   Rml::Element* rest = nullptr;
 
   for (const ParameterDescriptor& parameter : module.descriptor->parameters) {
@@ -456,6 +499,78 @@ void EditorScene::buildOscillatorFace(Rml::Element* body, const ModuleInstance& 
       this->buildKnob(rest, module, parameter);
     }
   }
+}
+
+/**
+ * Лицевая сторона фильтра, как на референсе (D-112): тип переключается стрелками над экраном с кривой,
+ * под экраном крутизна со стрелками и кнопка Key track, ниже ручки Cutoff и Res, за чертой Pan, Mix и Level
+ */
+void EditorScene::buildFilterFace(Rml::Element* body, const ModuleInstance& module) {
+  std::set<std::string> placed;
+  const auto find = [&module](const std::string& key) {
+    return findByKey(module.descriptor->parameters, key);
+  };
+
+  const auto addSelect = [&](Rml::Element* parent, const std::string& key) {
+    Rml::Element* select = addElement(parent, "div", "step-select");
+
+    if (const ParameterDescriptor* parameter = find(key)) {
+      this->addStepButton(select, module.id, key, -1, "‹");
+      this->buildField(select, module, *parameter, "", "", "field step-name");
+      this->addStepButton(select, module.id, key, 1, "›");
+      placed.insert(key);
+    }
+
+    return select;
+  };
+
+  const auto addKnob = [&](Rml::Element* parent, const std::string& key) {
+    if (const ParameterDescriptor* parameter = find(key)) {
+      this->buildKnob(parent, module, *parameter);
+      placed.insert(key);
+    }
+  };
+
+  body->SetClass("module-face", true);
+  addSelect(body, "filterType");
+
+  Rml::Element* screen = addElement(body, "div", "face-screen");
+  auto* curve = dynamic_cast<FilterScreen*>(addElement(screen, "filter-screen", "filter-screen"));
+
+  Rml::Element* options = addElement(body, "div", "filter-options");
+  Rml::Element* slope = addSelect(options, "slope");
+
+  this->filterScreens.push_back({ curve, module.id, slope });
+
+  // Key track — кнопка с клавиатурой: щелчок переводит на следующую ступень, с «On» обратно на «Off»
+  if (const ParameterDescriptor* keytrack = find("keytrack")) {
+    Rml::Element* button = addElement(options, "div", "toggle-button");
+
+    button->SetAttribute("data-action", "step-parameter");
+    button->SetAttribute("data-module", (int)module.id);
+    button->SetAttribute("data-key", keytrack->key);
+    button->SetAttribute("data-step", 1);
+
+    Rml::Element* keys = addElement(button, "div", "keys-icon");
+
+    for (int key = 0; key < 3; key++) {
+      addElement(keys, "div", "black-key key-" + std::to_string(key));
+    }
+
+    this->toggles.push_back({ button, module.id, keytrack });
+    placed.insert(keytrack->key);
+  }
+
+  Rml::Element* knobs = addElement(body, "div", "knob-row");
+
+  addKnob(knobs, "cutoff");
+  addKnob(knobs, "res");
+  addElement(knobs, "div", "knob-divider");
+  addKnob(knobs, "pan");
+  addKnob(knobs, "mix");
+  addKnob(knobs, "level");
+
+  this->buildRemainingKnobs(body, module, placed);
 }
 
 /**
