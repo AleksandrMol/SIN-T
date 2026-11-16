@@ -12,14 +12,18 @@
 namespace {
   constexpr float KNOB_DRAG_RANGE = 220.0f; // Столько точек мышью проходит вся шкала
   constexpr float FINE_FACTOR = 0.1f;
-  constexpr float WHEEL_STEP = 0.02f;
   constexpr float PAN_WHEEL_STEP = 40.0f;
+  constexpr int LEFT_BUTTON = 0;
+  constexpr int RIGHT_BUTTON = 1;
+  constexpr int MIDDLE_BUTTON = 2;
   constexpr float WIRE_TOLERANCE = 6.0f;
   constexpr float NEW_ROUTE_DEPTH = 0.5f;
   constexpr float FREE_POSITION_STEP = 28.0f;
 
   constexpr Rml::EventId LISTENED_EVENTS[] = {
     Rml::EventId::Mousedown,
+    Rml::EventId::Mousemove,
+    Rml::EventId::Mouseup,
     Rml::EventId::Click,
     Rml::EventId::Dblclick,
     Rml::EventId::Dragstart,
@@ -35,7 +39,7 @@ namespace {
 }
 
 EditorView::EditorView(Rml::ElementDocument* document, EditorBackend& backend, std::function<void()> requestKeyboard)
-  : document(document), backend(backend), scene(document, backend), overlays(document, std::move(requestKeyboard)) {
+  : document(document), backend(backend), scene(document, backend), overlays(document, requestKeyboard), requestKeyboard(std::move(requestKeyboard)) {
   this->canvas = document->GetElementById("canvas");
   this->grid = document->GetElementById("grid");
   this->world = document->GetElementById("world");
@@ -50,6 +54,7 @@ EditorView::EditorView(Rml::ElementDocument* document, EditorBackend& backend, s
 
   // Поле ввода забирает Enter себе, поэтому клавиши слушаются до него, как с capture в DOM
   document->AddEventListener(Rml::EventId::Keydown, this, true);
+  document->AddEventListener(Rml::EventId::Keyup, this, true);
 }
 
 EditorView::~EditorView() {
@@ -58,6 +63,7 @@ EditorView::~EditorView() {
   }
 
   this->document->RemoveEventListener(Rml::EventId::Keydown, this, true);
+  this->document->RemoveEventListener(Rml::EventId::Keyup, this, true);
 }
 
 std::optional<ModuleId> EditorView::getGraph() const {
@@ -77,6 +83,10 @@ std::string EditorView::getMessage() const {
 
 const EditorScene& EditorView::getScene() const {
   return this->scene;
+}
+
+void EditorView::releaseKeys() {
+  this->isSpaceHeld = false;
 }
 
 float EditorView::getScale() const {
@@ -203,6 +213,12 @@ void EditorView::ProcessEvent(Rml::Event& event) {
     case Rml::EventId::Mousedown:
       this->handleMouseDown(event);
       break;
+    case Rml::EventId::Mousemove:
+      this->handleMouseMove(event);
+      break;
+    case Rml::EventId::Mouseup:
+      this->handleMouseUp(event);
+      break;
     case Rml::EventId::Click:
       this->handleClick(event);
       break;
@@ -227,6 +243,9 @@ void EditorView::ProcessEvent(Rml::Event& event) {
     case Rml::EventId::Keydown:
       this->handleKey(event);
       break;
+    case Rml::EventId::Keyup:
+      this->handleKeyUp(event);
+      break;
     default:
       break;
   }
@@ -239,18 +258,32 @@ void EditorView::handleMouseDown(Rml::Event& event) {
   const int button = event.GetParameter("button", 0);
   const Rml::Vector2f mouse = this->readMouse(event);
 
+  // Клавиши редактора работают после любого нажатия в окне (D-116)
+  this->requestKeyboard();
   this->overlays.hideMenuOutside(target);
+
+  if (this->pan) {
+    return;
+  }
+
+  this->isPanGesture = button == MIDDLE_BUTTON || (button == LEFT_BUTTON && this->isSpaceHeld);
+
+  // Сдвиг холста с любой точки, даже с блока или ручки (D-117)
+  if (this->isPanGesture) {
+    this->pan = Pan{ .button = button, .lastMouse = mouse };
+    return;
+  }
 
   const bool isCanvas = target == this->canvas || target == this->world;
 
-  if (button == 0 && isCanvas) {
+  if (button == LEFT_BUTTON && isCanvas) {
     const auto wire = this->wires->findWire(mouse, WIRE_TOLERANCE * this->getScale());
 
     this->selectWire(wire ? std::optional(this->scene.getWireRefs()[*wire]) : std::nullopt);
     return;
   }
 
-  if (button != 1) {
+  if (button != RIGHT_BUTTON) {
     return;
   }
 
@@ -269,13 +302,43 @@ void EditorView::handleMouseDown(Rml::Event& event) {
   }
 }
 
+void EditorView::handleMouseMove(Rml::Event& event) {
+  if (!this->pan) {
+    return;
+  }
+
+  const Rml::Vector2f mouse = this->readMouse(event);
+
+  this->panBy((mouse - this->pan->lastMouse) / this->getScale());
+  this->pan->lastMouse = mouse;
+}
+
+void EditorView::handleMouseUp(Rml::Event& event) {
+  if (this->pan && event.GetParameter("button", 0) == this->pan->button) {
+    this->pan.reset();
+  }
+}
+
+void EditorView::panBy(Rml::Vector2f delta) {
+  this->pans[this->graph] = this->pans[this->graph] + delta;
+  this->setWorldOffset();
+}
+
 void EditorView::handleClick(Rml::Event& event) {
+  if (this->isPanGesture) {
+    return;
+  }
+
   if (Rml::Element* element = findClosest(event.GetTargetElement(), "data-action")) {
     this->runAction(readText(element, "data-action"), element);
   }
 }
 
 void EditorView::handleDoubleClick(Rml::Event& event) {
+  if (this->isPanGesture) {
+    return;
+  }
+
   Rml::Element* target = event.GetTargetElement();
 
   if (const KnobView* view = this->scene.findKnob(target)) {
@@ -349,6 +412,12 @@ void EditorView::handleDragStart(Rml::Event& event) {
   const Rml::Vector2f mouse = this->readMouse(event);
 
   this->drag = {};
+
+  // Space+ЛКМ: перетаскивание RmlUi всё равно начнётся, но двигает холст сдвиг, а не блок или ручку
+  if (this->pan) {
+    return;
+  }
+
   this->drag.element = element;
   this->drag.lastMouse = mouse;
   this->selectWire(std::nullopt);
@@ -386,8 +455,7 @@ void EditorView::handleDrag(Rml::Event& event) {
 
   switch (this->drag.kind) {
     case DRAG_KIND::CANVAS:
-      this->pans[this->graph] = this->pans[this->graph] + delta / scale;
-      this->setWorldOffset();
+      this->panBy(delta / scale);
       break;
 
     case DRAG_KIND::BLOCK: {
@@ -449,26 +517,15 @@ void EditorView::handleDragEnd() {
 }
 
 void EditorView::handleScroll(Rml::Event& event) {
-  Rml::Element* target = event.GetTargetElement();
-  const float wheel = event.GetParameter("wheel_delta_y", 0.0f);
-
-  if (const KnobView* view = this->scene.findKnob(target)) {
-    // Колесо у ступенчатого параметра переключает ровно на одну ступень
-    const float step = view->parameter->isStepped ? 1.0f / (view->parameter->maxValue - view->parameter->minValue) : WHEEL_STEP;
-    const float position = view->knob->getValue() + (wheel < 0.0f ? step : -step);
-
-    this->setParameterOnce(view->module, view->parameter->key, toReal(*view->parameter, position));
-    event.StopPropagation();
-    return;
-  }
-
-  if (this->canvas->Contains(target)) {
+  // Колесо над ручкой тоже двигает холст, ручка колесом не крутится (D-117)
+  if (this->canvas->Contains(event.GetTargetElement())) {
+    const float wheel = event.GetParameter("wheel_delta_y", 0.0f);
     const float wheelX = event.GetParameter("wheel_delta_x", 0.0f);
     const bool isSideways = event.GetParameter("shift_key", 0) != 0;
     const Rml::Vector2f delta = isSideways ? Rml::Vector2f(wheel, wheelX) : Rml::Vector2f(wheelX, wheel);
 
-    this->pans[this->graph] = this->pans[this->graph] - delta * PAN_WHEEL_STEP;
-    this->setWorldOffset();
+    // Как прокрутка страницы: колесо вниз и вправо показывает то, что ниже и правее
+    this->panBy(-delta * PAN_WHEEL_STEP);
     this->selectWire(std::nullopt);
   }
 }
@@ -484,6 +541,14 @@ void EditorView::handleKey(Rml::Event& event) {
     this->overlays.acceptPrompt();
   } else if ((key == Rml::Input::KI_DELETE || key == Rml::Input::KI_BACK) && !isPromptOpen) {
     this->removeSelectedWire();
+  } else if (key == Rml::Input::KI_SPACE && !isPromptOpen) {
+    this->isSpaceHeld = true;
+  }
+}
+
+void EditorView::handleKeyUp(Rml::Event& event) {
+  if (event.GetParameter("key_identifier", 0) == Rml::Input::KI_SPACE) {
+    this->isSpaceHeld = false;
   }
 }
 

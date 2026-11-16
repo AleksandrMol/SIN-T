@@ -243,22 +243,121 @@ TEST_CASE_FIXTURE(EditorFixture, "Двойной клик возвращает �
   CHECK(this->value(amp, "gain") == 0.0f);
 }
 
-TEST_CASE_FIXTURE(EditorFixture, "Колесо двигает ручку, ступенчатую ровно на одну ступень") {
+TEST_CASE_FIXTURE(EditorFixture, "Колесо двигает холст по двум осям и над ручкой не меняет её (D-117)") {
   this->openGenerator();
 
-  const ModuleId oscillator = this->findModule("oscillator");
   const ModuleId filter = this->findModule("filter");
   const float cutoff = this->value(filter, "cutoff");
+  Rml::Element* block = this->block(filter);
+  const auto offset = [&] {
+    return block->GetAbsoluteOffset(Rml::BoxArea::Border);
+  };
+  const Rml::Vector2f before = offset();
 
+  // Как прокрутка страницы: колесо вниз показывает то, что ниже, поэтому схема уходит вверх
   this->moveMouse(this->center(this->knob(filter, "cutoff")));
-  this->context->ProcessMouseWheel(Rml::Vector2f(0.0f, -1.0f), 0);
-  this->frame();
-  CHECK(this->value(filter, "cutoff") > cutoff);
-
-  this->moveMouse(this->center(this->knob(oscillator, "wave")));
   this->context->ProcessMouseWheel(Rml::Vector2f(0.0f, 1.0f), 0);
   this->frame();
-  CHECK(this->value(oscillator, "wave") == 2.0f);
+  CHECK(this->value(filter, "cutoff") == cutoff);
+  CHECK(offset().x == doctest::Approx(before.x));
+  CHECK(offset().y == doctest::Approx(before.y - 40.0f));
+
+  this->context->ProcessMouseWheel(Rml::Vector2f(1.0f, 0.0f), 0);
+  this->frame();
+  CHECK(offset().x == doctest::Approx(before.x - 40.0f));
+
+  // Shift поворачивает обычное колесо набок
+  this->context->ProcessMouseWheel(Rml::Vector2f(0.0f, -1.0f), Rml::Input::KM_SHIFT);
+  this->frame();
+  CHECK(offset().x == doctest::Approx(before.x));
+  CHECK(offset().y == doctest::Approx(before.y - 40.0f));
+  CHECK(this->value(filter, "cutoff") == cutoff);
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Средняя кнопка двигает холст даже с ручки, не трогая модель (D-117)") {
+  this->openGenerator();
+
+  const ModuleId filter = this->findModule("filter");
+  const float cutoff = this->value(filter, "cutoff");
+  const int marks = this->dirtyMarks;
+  Rml::Element* block = this->block(filter);
+  const Rml::Vector2f before = block->GetAbsoluteOffset(Rml::BoxArea::Border);
+  const Rml::Vector2f start = this->center(this->knob(filter, "cutoff"));
+
+  this->moveMouse(start);
+  this->press(MIDDLE_BUTTON);
+  this->moveMouse(start + Rml::Vector2f(30.0f, -50.0f));
+  this->moveMouse(start + Rml::Vector2f(60.0f, -100.0f));
+  this->release(MIDDLE_BUTTON);
+
+  CHECK(this->value(filter, "cutoff") == cutoff);
+  CHECK(this->dirtyMarks == marks);
+  CHECK_FALSE(this->model().findModule(filter)->position.has_value());
+  CHECK(block->GetAbsoluteOffset(Rml::BoxArea::Border).x == doctest::Approx(before.x + 60.0f));
+  CHECK(block->GetAbsoluteOffset(Rml::BoxArea::Border).y == doctest::Approx(before.y - 100.0f));
+
+  // После отпускания движение мыши холст не двигает
+  this->moveMouse(start);
+  CHECK(block->GetAbsoluteOffset(Rml::BoxArea::Border).x == doctest::Approx(before.x + 60.0f));
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Space+ЛКМ двигает холст с блока, без Space блок снова переносится (D-117)") {
+  const ModuleId output = this->model().getOutputId();
+  Rml::Element* block = this->block(output);
+  const Rml::Vector2f before = block->GetAbsoluteOffset(Rml::BoxArea::Border);
+  const Rml::Vector2f title = this->center(block->QuerySelector(".block-title"));
+
+  this->context->ProcessKeyDown(Rml::Input::KI_SPACE, 0);
+  this->dragTo(title, title + Rml::Vector2f(-40.0f, 20.0f));
+
+  CHECK_FALSE(this->model().findModule(output)->position.has_value());
+  CHECK(block->GetAbsoluteOffset(Rml::BoxArea::Border).x == doctest::Approx(before.x - 40.0f));
+  CHECK(block->GetAbsoluteOffset(Rml::BoxArea::Border).y == doctest::Approx(before.y + 20.0f));
+
+  this->context->ProcessKeyUp(Rml::Input::KI_SPACE, 0);
+
+  const Rml::Vector2f moved = this->center(block->QuerySelector(".block-title"));
+
+  this->dragTo(moved, moved + Rml::Vector2f(10.0f, 10.0f));
+  CHECK(this->model().findModule(output)->position.has_value());
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Space+ЛКМ по кнопке блока не нажимает её") {
+  this->openGenerator();
+
+  const ModuleId filter = this->findModule("filter");
+  Rml::Element* toggle = this->block(filter)->QuerySelector("[data-action=\"toggle\"]");
+
+  REQUIRE(toggle != nullptr);
+
+  this->context->ProcessKeyDown(Rml::Input::KI_SPACE, 0);
+  this->click(toggle);
+  CHECK(this->model().findModule(filter)->enabled);
+
+  this->context->ProcessKeyUp(Rml::Input::KI_SPACE, 0);
+  this->click(toggle);
+  CHECK_FALSE(this->model().findModule(filter)->enabled);
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Потеря клавиатуры отпускает Space: отпускание клавиши уже не придёт") {
+  const ModuleId output = this->model().getOutputId();
+  const Rml::Vector2f title = this->center(this->block(output)->QuerySelector(".block-title"));
+
+  this->context->ProcessKeyDown(Rml::Input::KI_SPACE, 0);
+  this->view->releaseKeys();
+  this->dragTo(title, title + Rml::Vector2f(10.0f, 10.0f));
+
+  CHECK(this->model().findModule(output)->position.has_value());
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Любое нажатие мыши в окне забирает клавиатуру у DAW (D-116)") {
+  const int before = this->keyboardRequests;
+
+  this->click(this->get("#canvas"));
+  CHECK(this->keyboardRequests == before + 1);
+
+  this->click(this->get("#canvas"), MIDDLE_BUTTON);
+  CHECK(this->keyboardRequests == before + 2);
 }
 
 TEST_CASE_FIXTURE(EditorFixture, "Значение вводится числом и подписью, ошибка не меняет параметр") {
@@ -274,7 +373,7 @@ TEST_CASE_FIXTURE(EditorFixture, "Значение вводится числом
   this->click(this->knob(filter, "cutoff"), RIGHT_BUTTON);
 
   CHECK_FALSE(prompt->IsClassSet("hidden"));
-  CHECK(this->keyboardRequests == 1);
+  CHECK(this->keyboardRequests > 0);
   CHECK(input->GetAttribute<Rml::String>("value", "") == "1000 Hz");
 
   input->SetAttribute("value", "440 Hz");
