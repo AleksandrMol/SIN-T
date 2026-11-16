@@ -1,13 +1,72 @@
 #include "./filterProcessor.h"
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
+#include <numbers>
+
+#include "../effect/effect.h"
 
 namespace {
   // Индексы в порядке parameters из описания
   constexpr uint32_t PARAM_CUTOFF = 0;
+  constexpr uint32_t PARAM_RES = 1;
+  constexpr uint32_t PARAM_TYPE = 2;
+  constexpr uint32_t PARAM_SLOPE = 3;
+  constexpr uint32_t PARAM_KEYTRACK = 4;
+  constexpr uint32_t PARAM_MIX = 5;
+
+  constexpr float PERCENT = 100.0f;
+  constexpr float SEMITONES_PER_OCTAVE = 12.0f;
+
+  // Выше этой доли частоты дискретизации tan уходит в бесконечность
+  constexpr double MAX_CUTOFF_RATIO = 0.49;
+  constexpr double MIN_CUTOFF = 1.0;
+
+  // Добротность при Res 100 %: сильный пик без самовозбуждения (D-111)
+  constexpr double MAX_Q = 20.0;
+
+  // Добротность звеньев BP и Notch при Res 0
+  constexpr double BAND_DAMPING = std::numbers::sqrt2;
 
   std::unique_ptr<ModuleProcessor> createFilterProcessor() {
     return std::make_unique<FilterProcessor>();
+  }
+
+  /**
+   * Затухание звена с резонансом: добротность растёт экспоненциально от плоской до MAX_Q,
+   * поэтому ручка на слух равномерна. При Res 0 ровно base
+   */
+  float toResonantDamping(double base, float res) {
+    const double amount = std::clamp((double)res / PERCENT, 0.0, 1.0);
+
+    return (float)(base * std::pow(1.0 / (MAX_Q * base), amount));
+  }
+
+  /**
+   * g = tan(π·срез/частота) для звена второго порядка. Срез ограничен снизу и сверху:
+   * у самой частоты Найквиста тангенс бесконечен
+   */
+  float toSvfGain(double cutoff, double sampleRate) {
+    const double limited = std::clamp(cutoff, MIN_CUTOFF, MAX_CUTOFF_RATIO * sampleRate);
+
+    return (float)std::tan(std::numbers::pi * limited / sampleRate);
+  }
+
+  float pickOutput(FILTER_TYPE type, float in, const SvfOutput& out, float k) {
+    switch (type) {
+      case FILTER_TYPE::LOW_PASS:
+        return out.low;
+      case FILTER_TYPE::HIGH_PASS:
+        return in - k * out.band - out.low;
+      case FILTER_TYPE::BAND_PASS:
+        // Полоса нормирована: в центре усиление 1 при любой ширине
+        return k * out.band;
+      case FILTER_TYPE::NOTCH:
+        return in - k * out.band;
+    }
+
+    return out.low;
   }
 }
 
@@ -16,7 +75,8 @@ const ModuleDescriptor FILTER_DESCRIPTOR = {
   .name = "Filter",
   .inputs = { { "in", "In" } },
   .outputs = { { "out", "Out" } },
-  .parameters = {
+  // Значения по умолчанию дают прежний звук: LP 6 дБ/окт без резонанса, Mix 100 % (D-041, D-109)
+  .parameters = withEffectParameters({
     {
       .key = "cutoff",
       .name = "Cutoff",
@@ -27,33 +87,177 @@ const ModuleDescriptor FILTER_DESCRIPTOR = {
       .unit = "Hz",
       .isModulatable = true,
     },
-  },
+    {
+      .key = "res",
+      .name = "Resonance",
+      .minValue = 0.0f,
+      .maxValue = PERCENT,
+      .defaultValue = 0.0f,
+      .unit = "%",
+      .isModulatable = true,
+      .shortName = "Res",
+      .decimals = 0,
+    },
+    {
+      .key = "filterType",
+      .name = "Type",
+      .minValue = 0.0f,
+      .maxValue = 3.0f,
+      .defaultValue = 0.0f,
+      .isStepped = true,
+      .choices = { "Low pass", "High pass", "Band pass", "Notch" },
+    },
+    {
+      .key = "slope",
+      .name = "Slope",
+      .minValue = 0.0f,
+      .maxValue = (float)(MAX_FILTER_ORDER - 1),
+      .defaultValue = 0.0f,
+      .isStepped = true,
+      .choices = { "6 dB/oct", "12 dB/oct", "18 dB/oct", "24 dB/oct", "30 dB/oct", "36 dB/oct", "42 dB/oct", "48 dB/oct" },
+    },
+    {
+      .key = "keytrack",
+      .name = "Key track",
+      .minValue = 0.0f,
+      .maxValue = 1.0f,
+      .defaultValue = 0.0f,
+      .isStepped = true,
+      .choices = { "Off", "On" },
+    },
+  }, PERCENT),
   .isAllowedInPoly = true,
   .createProcessor = createFilterProcessor,
 };
 
+float getButterworthDamping(uint32_t order, uint32_t stage) {
+  // Пары полюсов фильтра Баттерворта: Q = 1/(2·cos θ), то есть k = 2·cos θ
+  const double angle = order % 2 == 0
+    ? (double)(2 * stage + 1) * std::numbers::pi / (double)(2 * order)
+    : (double)(stage + 1) * std::numbers::pi / (double)order;
+
+  return (float)(2.0 * std::cos(angle));
+}
+
 void FilterProcessor::prepare(float sampleRate) {
-  this->left.setSampleRate(sampleRate);
-  this->right.setSampleRate(sampleRate);
+  this->sampleRate = sampleRate;
+
+  for (Channel& channel : this->channels) {
+    channel.legacy.setSampleRate(sampleRate);
+  }
 }
 
 void FilterProcessor::reset() {
-  this->left.reset();
-  this->right.reset();
+  for (Channel& channel : this->channels) {
+    channel.legacy.reset();
+    channel.onePole.reset();
+
+    for (Svf& stage : channel.stages) {
+      stage.reset();
+    }
+  }
 }
 
 void FilterProcessor::process(const ProcessChunk& chunk) {
   const ParameterRamp& cutoff = chunk.parameters[PARAM_CUTOFF];
+  const ParameterRamp& res = chunk.parameters[PARAM_RES];
+  const auto type = (FILTER_TYPE)std::clamp((int)chunk.parameters[PARAM_TYPE].end, 0, 3);
+  const uint32_t order = std::clamp((uint32_t)chunk.parameters[PARAM_SLOPE].end, 0u, MAX_FILTER_ORDER - 1) + 1;
+  const bool isKeytracked = chunk.parameters[PARAM_KEYTRACK].end >= 0.5f;
   const AudioBuffer& input = *chunk.inputs[0];
   AudioBuffer& output = *chunk.outputs[0];
 
-  // Экспонента считается только на концах куска, между ними коэффициент интерполируется
-  const ParameterRamp alpha = { this->left.getAlpha(cutoff.start), this->left.getAlpha(cutoff.end) };
+  // LP и HP — фильтр Баттерворта порядка order, BP и Notch — order одинаковых звеньев (D-111)
+  const bool isBand = type == FILTER_TYPE::BAND_PASS || type == FILTER_TYPE::NOTCH;
+  const bool isLegacy = type == FILTER_TYPE::LOW_PASS && order == 1;
+  const bool hasOnePole = !isBand && !isLegacy && order % 2 == 1;
+  const uint32_t stageCount = isBand ? order : order / 2;
+
+  // Звенья, которые сейчас не нужны, очищаются: при включении они начнут с тишины
+  if (type != this->lastType || order != this->lastOrder) {
+    for (Channel& channel : this->channels) {
+      if (!isLegacy) {
+        channel.legacy.reset();
+      }
+
+      if (!hasOnePole) {
+        channel.onePole.reset();
+      }
+
+      for (uint32_t stage = stageCount; stage < MAX_FILTER_ORDER; stage++) {
+        channel.stages[stage].reset();
+      }
+    }
+
+    this->lastType = type;
+    this->lastOrder = order;
+  }
+
+  // Срез идёт за нотой октава в октаву относительно A4: вне голоса высота равна A4 (D-111)
+  const float tracking = isKeytracked
+    ? (float)std::exp2((double)(chunk.voice->pitch - REFERENCE_PITCH) / SEMITONES_PER_OCTAVE)
+    : 1.0f;
+  const ParameterRamp frequency = isKeytracked
+    ? ParameterRamp{ cutoff.start * tracking, cutoff.end * tracking }
+    : cutoff;
+
+  // Тангенс и экспонента считаются только на концах куска, между ними значения интерполируются
+  const ParameterRamp alpha = isLegacy
+    ? ParameterRamp{ this->channels[0].legacy.getAlpha(frequency.start), this->channels[0].legacy.getAlpha(frequency.end) }
+    : ParameterRamp{ 0.0f, 0.0f };
+  const ParameterRamp gain = !isLegacy
+    ? ParameterRamp{ toSvfGain(frequency.start, this->sampleRate), toSvfGain(frequency.end, this->sampleRate) }
+    : ParameterRamp{ 0.0f, 0.0f };
+
+  // Резонанс у звена с наибольшей добротностью, у BP и Notch — у всех звеньев
+  const double resonantBase = isBand || stageCount == 0
+    ? BAND_DAMPING
+    : getButterworthDamping(order, stageCount - 1);
+  const ParameterRamp resonantDamping = { toResonantDamping(resonantBase, res.start), toResonantDamping(resonantBase, res.end) };
+
+  std::array<float, MAX_FILTER_ORDER> fixedDamping{};
+  for (uint32_t stage = 0; stage < stageCount; stage++) {
+    fixedDamping[stage] = isBand ? 0.0f : getButterworthDamping(order, stage);
+  }
+
+  std::array<SvfCoefficients, MAX_FILTER_ORDER> coefficients{};
 
   for (uint32_t frame = 0; frame < chunk.frames; frame++) {
-    const float value = chunk.at(alpha, frame);
+    const float g = chunk.at(gain, frame);
+    const float kRes = chunk.at(resonantDamping, frame);
 
-    output.left[frame] = this->left.calculateOut(input.left[frame], value);
-    output.right[frame] = this->right.calculateOut(input.right[frame], value);
+    for (uint32_t stage = 0; stage < stageCount; stage++) {
+      const bool isResonant = isBand || stage + 1 == stageCount;
+      const float k = isResonant ? kRes : fixedDamping[stage];
+
+      // У BP и Notch все звенья одинаковы, коэффициенты считаются один раз
+      coefficients[stage] = isBand && stage > 0 ? coefficients[0] : Svf::getCoefficients(g, k);
+    }
+
+    const float legacyAlpha = isLegacy ? chunk.at(alpha, frame) : 0.0f;
+    const float onePoleCoefficient = hasOnePole ? OnePole::getCoefficient(g) : 0.0f;
+
+    for (uint32_t index = 0; index < 2; index++) {
+      Channel& channel = this->channels[index];
+      float value = index == 0 ? input.left[frame] : input.right[frame];
+
+      if (isLegacy) {
+        value = channel.legacy.calculateOut(value, legacyAlpha);
+      }
+
+      if (hasOnePole) {
+        const float low = channel.onePole.process(value, onePoleCoefficient);
+        value = type == FILTER_TYPE::HIGH_PASS ? value - low : low;
+      }
+
+      for (uint32_t stage = 0; stage < stageCount; stage++) {
+        const SvfOutput out = channel.stages[stage].process(value, coefficients[stage]);
+        value = pickOutput(type, value, out, coefficients[stage].k);
+      }
+
+      (index == 0 ? output.left[frame] : output.right[frame]) = value;
+    }
   }
+
+  mixEffectOutput(chunk, PARAM_MIX, input, output);
 }
