@@ -25,7 +25,7 @@ class WireLayer;
 class EditorView final : public Rml::EventListener {
   public:
     /**
-     * requestKeyboard вызывается, когда нужен ввод текста: остальное время клавиатура остаётся у DAW
+     * requestKeyboard забирает клавиатуру у DAW: при любом нажатии кнопки мыши в окне и для ввода текста (D-116)
      */
     EditorView(Rml::ElementDocument* document, EditorBackend& backend, std::function<void()> requestKeyboard);
     ~EditorView() override;
@@ -49,6 +49,11 @@ class EditorView final : public Rml::EventListener {
     std::string getMessage() const;
 
     const EditorScene& getScene() const;
+
+    /**
+     * Окно потеряло клавиатуру: отпускание клавиш уже не придёт, поэтому зажатые считаются отпущенными
+     */
+    void releaseKeys();
 
   private:
     enum class DRAG_KIND {
@@ -104,6 +109,20 @@ class EditorView final : public Rml::EventListener {
     std::optional<WireRef> selectedWire;
 
     Drag drag;
+    std::function<void()> requestKeyboard;
+    bool isSpaceHeld = false;
+
+    /**
+     * Сдвиг холста средней кнопкой или Space+ЛКМ (D-117): идёт мимо перетаскивания RmlUi,
+     * которое знает только левую кнопку и начало бы перенос блока или ручки
+     */
+    struct Pan {
+      int button = 0;
+      Rml::Vector2f lastMouse{};
+    };
+
+    std::optional<Pan> pan;
+    bool isPanGesture = false; // Нажатие ушло в сдвиг: клик по кнопке под мышью не срабатывает
 
     float getScale() const;
     Rml::Vector2f readMouse(const Rml::Event& event) const;
@@ -118,6 +137,8 @@ class EditorView final : public Rml::EventListener {
     ModulePosition findFreePosition(ModulePosition start) const;
 
     void handleMouseDown(Rml::Event& event);
+    void handleMouseMove(Rml::Event& event);
+    void handleMouseUp(Rml::Event& event);
     void handleClick(Rml::Event& event);
     void handleDoubleClick(Rml::Event& event);
     void handleDragStart(Rml::Event& event);
@@ -126,6 +147,8 @@ class EditorView final : public Rml::EventListener {
     void handleDragEnd();
     void handleScroll(Rml::Event& event);
     void handleKey(Rml::Event& event);
+    void handleKeyUp(Rml::Event& event);
+    void panBy(Rml::Vector2f delta);
     void runAction(const std::string& action, Rml::Element* element);
 
     void startWireDrag(Rml::Element* element);

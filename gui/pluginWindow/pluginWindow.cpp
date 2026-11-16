@@ -57,6 +57,8 @@ namespace {
         return Rml::Input::KI_RETURN;
       case PUGL_KEY_ESCAPE:
         return Rml::Input::KI_ESCAPE;
+      case PUGL_KEY_SPACE:
+        return Rml::Input::KI_SPACE;
       case PUGL_KEY_LEFT:
         return Rml::Input::KI_LEFT;
       case PUGL_KEY_RIGHT:
@@ -256,10 +258,16 @@ struct PluginWindow::Implementation {
         this->context->ProcessMouseButtonUp((int)event->button.button, toRmlModifiers(event->button.state));
         break;
       case PUGL_SCROLL:
-        this->context->ProcessMouseWheel(Rml::Vector2f((float)-event->scroll.dx, (float)-event->scroll.dy), toRmlModifiers(event->scroll.state));
+        // У pugl вверх и вправо положительны, у RmlUi вниз и вправо
+        this->context->ProcessMouseWheel(Rml::Vector2f((float)event->scroll.dx, (float)-event->scroll.dy), toRmlModifiers(event->scroll.state));
         break;
       case PUGL_POINTER_OUT:
         this->context->ProcessMouseLeave();
+        break;
+      case PUGL_FOCUS_OUT:
+        if (this->editor) {
+          this->editor->releaseKeys();
+        }
         break;
       case PUGL_KEY_PRESS:
         this->context->ProcessKeyDown(toRmlKey(event->key.key), toRmlModifiers(event->key.state));

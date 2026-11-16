@@ -22,6 +22,7 @@
 inline constexpr int WIDTH = 1200;
 inline constexpr int HEIGHT = 780;
 inline constexpr int RIGHT_BUTTON = 1;
+inline constexpr int MIDDLE_BUTTON = 2;
 
 /**
  * Отрисовка в никуда: разметка, стили и ввод настоящие, а окно и OpenGL не нужны
