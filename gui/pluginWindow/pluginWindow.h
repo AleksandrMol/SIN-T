@@ -64,6 +64,11 @@ class PluginWindow {
      */
     void openGraph(std::optional<uint32_t> generator);
 
+    /**
+     * Шаги масштаба холста вокруг его центра (D-119)
+     */
+    void zoomCanvas(int steps);
+
   private:
     struct Implementation;
     std::unique_ptr<Implementation> implementation;

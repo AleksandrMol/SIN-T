@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "../colorTools/colorTools.h"
+#include "../elementTools/elementTools.h"
 #include "../meshBuilder/meshBuilder.h"
 
 namespace {
@@ -208,11 +209,10 @@ const Rml::Mesh& WireLayer::getMesh() const {
 }
 
 Rml::Mesh WireLayer::buildMesh() const {
-  const float scale = this->getScale();
   Rml::Mesh mesh;
 
   for (const WireShape& shape : this->collectShapes()) {
-    appendMesh(mesh, makeShapeMesh(shape.end - shape.start, shape.kind, shape.isSelected, scale), shape.start);
+    appendMesh(mesh, makeShapeMesh(shape.end - shape.start, shape.kind, shape.isSelected, shape.scale), shape.start);
   }
 
   return mesh;
@@ -231,19 +231,16 @@ std::vector<WireLayer::WireShape> WireLayer::collectShapes() const {
 
   shapes.reserve(this->wires.size() + 1);
 
+  // Толщина и стрелка в единицах того, откуда провод выходит: на холсте они растут с масштабом (D-120)
   for (const Wire& wire : this->wires) {
-    shapes.push_back({ findCenter(wire.from), findEnd(wire.to), wire.kind, wire.isSelected });
+    shapes.push_back({ findCenter(wire.from), findEnd(wire.to), wire.kind, wire.isSelected, getUnitScale(wire.from) });
   }
 
   if (this->draftFrom) {
-    shapes.push_back({ findCenter(this->draftFrom), this->draftPoint, this->draftKind, false });
+    shapes.push_back({ findCenter(this->draftFrom), this->draftPoint, this->draftKind, false, getUnitScale(this->draftFrom) });
   }
 
   return shapes;
-}
-
-float WireLayer::getScale() const {
-  return this->GetContext()->GetDensityIndependentPixelRatio();
 }
 
 /**
@@ -252,14 +249,7 @@ float WireLayer::getScale() const {
  */
 void WireLayer::syncGeometry() {
   const std::vector<WireShape> shapes = this->collectShapes();
-  const float scale = this->getScale();
   bool isChanged = shapes.size() != this->shapedWires.size();
-
-  if (scale != this->shapedScale) {
-    this->shapedScale = scale;
-    this->shapedWires.clear();
-    isChanged = true;
-  }
 
   this->shapedWires.resize(shapes.size());
 
@@ -278,10 +268,11 @@ void WireLayer::syncGeometry() {
     const bool isSameForm = shaped.mesh
       && shape.end - shape.start == known.end - known.start
       && shape.kind == known.kind
-      && shape.isSelected == known.isSelected;
+      && shape.isSelected == known.isSelected
+      && shape.scale == known.scale;
 
     if (!isSameForm) {
-      shaped.mesh = makeShapeMesh(shape.end - shape.start, shape.kind, shape.isSelected, scale);
+      shaped.mesh = makeShapeMesh(shape.end - shape.start, shape.kind, shape.isSelected, shape.scale);
       this->shapedWireCount++;
     }
 

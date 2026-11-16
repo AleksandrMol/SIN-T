@@ -221,8 +221,25 @@ struct EditorFixture {
     return this->get(".port." + kind + "[data-module=\"" + std::to_string(module) + "\"][data-port=\"" + port + "\"]");
   }
 
+  Rml::Vector2f offset(Rml::Element* element) const {
+    return element->GetAbsoluteOffset(Rml::BoxArea::Border);
+  }
+
+  Rml::Vector2f size(Rml::Element* element) const {
+    return element->GetBox().GetSize(Rml::BoxArea::Border);
+  }
+
   Rml::Vector2f center(Rml::Element* element) const {
-    return element->GetAbsoluteOffset(Rml::BoxArea::Border) + element->GetBox().GetSize(Rml::BoxArea::Border) * 0.5f;
+    return this->offset(element) + this->size(element) * 0.5f;
+  }
+
+  /**
+   * Ctrl+колесо над точкой экрана: steps > 0 приближает
+   */
+  void zoomAt(Rml::Vector2f point, int steps) {
+    this->moveMouse(point);
+    this->context->ProcessMouseWheel(Rml::Vector2f(0.0f, (float)-steps), Rml::Input::KM_CTRL);
+    this->frame();
   }
 
   void moveMouse(Rml::Vector2f point, int modifiers = 0) {

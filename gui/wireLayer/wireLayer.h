@@ -82,6 +82,7 @@ class WireLayer : public Rml::Element {
       Rml::Vector2f end;
       WIRE_KIND kind;
       bool isSelected;
+      float scale; // пикселей в единице размеров: на холсте с его масштабом
 
       bool operator==(const WireShape&) const = default;
     };
@@ -101,12 +102,10 @@ class WireLayer : public Rml::Element {
     Rml::Vector2f draftPoint;
 
     std::vector<ShapedWire> shapedWires;
-    float shapedScale = 0.0f;
     Rml::Geometry geometry;
     uint64_t shapedWireCount = 0;
     uint64_t assembledMeshCount = 0;
 
     std::vector<WireShape> collectShapes() const;
-    float getScale() const;
     void syncGeometry();
 };

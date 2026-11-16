@@ -15,6 +15,7 @@
 
 #include "../../gui/knob/knob.h"
 #include "../../gui/wireLayer/wireLayer.h"
+#include "../../gui/elementTools/elementTools.h"
 #include "./editorFixture.h"
 
 namespace {
@@ -439,11 +440,14 @@ namespace {
       CHECK(this->draft()->getMesh() == this->draft()->buildMesh());
     }
 
-    void scrollCanvas(int direction) {
+    /**
+     * С Ctrl колесо меняет масштаб холста (D-119)
+     */
+    void scrollCanvas(int direction, int modifiers = 0) {
       const Rml::Vector2f corner = this->get("#canvas")->GetAbsoluteOffset(Rml::BoxArea::Border) + Rml::Vector2f(5.0f, 5.0f);
 
       this->context->ProcessMouseMove((int)corner.x, (int)corner.y, 0);
-      this->context->ProcessMouseWheel(Rml::Vector2f(0.0f, (float)direction), 0);
+      this->context->ProcessMouseWheel(Rml::Vector2f(0.0f, (float)direction), modifiers);
       this->frame();
     }
 
@@ -539,7 +543,7 @@ TEST_CASE("Нарисованная сетка проводов совпадае
       const size_t kind = fixture.pick(10);
 
       if (kind == 0) {
-        fixture.scrollCanvas(fixture.pick(2) == 0 ? -1 : 1);
+        fixture.scrollCanvas(fixture.pick(2) == 0 ? -1 : 1, fixture.pick(2) == 0 ? 0 : Rml::Input::KM_CTRL);
       } else if (kind == 1 && !wires.empty()) {
         // Клик по середине провода выделяет его, если сверху нет блока
         fixture.render();
@@ -719,6 +723,43 @@ TEST_CASE_FIXTURE(ViewUpdateFixture, "Провод с теми же концам
 
   this->context->SetDensityIndependentPixelRatio(2.0f);
   this->checkWireMesh();
+}
+
+TEST_CASE_FIXTURE(ViewUpdateFixture, "Провод с холста толще при масштабе, провод из панели нет (D-120)") {
+  const auto height = [](const Rml::Mesh& mesh) {
+    const auto [top, bottom] = std::ranges::minmax(mesh.vertices | std::views::transform([](const Rml::Vertex& vertex) {
+      return vertex.position.y;
+    }));
+
+    return bottom - top;
+  };
+
+  // Точки внутри холста: их провод в единицах холста rem, а rem — размер шрифта документа
+  Rml::Element* canvas = this->document->AppendChild(this->document->CreateElement("div"));
+
+  canvas->SetAttribute(CANVAS_ATTRIBUTE, "");
+
+  const auto addCanvasPoint = [&](int x, int y) {
+    Rml::Element* point = canvas->AppendChild(this->document->CreateElement("div"));
+
+    point->SetAttribute("style", "position: absolute; left: " + std::to_string(x) + "px; top: " + std::to_string(y) + "px; width: 0px; height: 0px;");
+
+    return point;
+  };
+
+  this->wires()->setWires({ { addCanvasPoint(100, 100), addCanvasPoint(300, 100), WIRE_KIND::AUDIO } });
+  this->draft()->setDraft(this->addPoint(100, 300), WIRE_KIND::AUDIO);
+  this->draft()->moveDraft(Rml::Vector2f(300.0f, 300.0f));
+  this->render();
+
+  const float canvasPlain = height(this->wires()->getMesh());
+  const float panelPlain = height(this->draft()->getMesh());
+
+  this->document->SetProperty(Rml::PropertyId::FontSize, Rml::Property(2.0f, Rml::Unit::DP));
+  this->checkWireMesh();
+
+  CHECK(height(this->wires()->getMesh()) == doctest::Approx(canvasPlain * 2.0f).epsilon(0.05));
+  CHECK(height(this->draft()->getMesh()) == doctest::Approx(panelPlain));
 }
 
 TEST_CASE_FIXTURE(ViewUpdateFixture, "Новый провод с нулевыми концами не считается уже посчитанным (D-090)") {

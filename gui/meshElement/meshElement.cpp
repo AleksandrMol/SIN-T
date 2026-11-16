@@ -2,6 +2,7 @@
 
 #include <RmlUi/Core/ElementUtilities.h>
 
+#include "../elementTools/elementTools.h"
 #include "../meshBuilder/meshBuilder.h"
 
 void MeshElement::markDirty() {
@@ -20,7 +21,7 @@ void MeshElement::OnRender() {
   if (this->isDirty) {
     MeshBuilder builder(this->GetComputedValues().opacity());
 
-    this->build(builder, this->GetBox().GetSize(Rml::BoxArea::Border), Rml::ElementUtilities::GetDensityIndependentPixelRatio(this));
+    this->build(builder, this->GetBox().GetSize(Rml::BoxArea::Border), getUnitScale(this));
     this->geometry = this->GetRenderManager()->MakeGeometry(builder.takeMesh());
     this->isDirty = false;
   }

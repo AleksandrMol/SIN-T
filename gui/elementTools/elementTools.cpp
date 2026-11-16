@@ -1,5 +1,7 @@
 #include "./elementTools.h"
 
+#include <RmlUi/Core/ElementUtilities.h>
+
 Rml::Element* findClosest(Rml::Element* element, const char* attribute) {
   for (Rml::Element* current = element; current; current = current->GetParentNode()) {
     if (current->HasAttribute(attribute)) {
@@ -8,6 +10,17 @@ Rml::Element* findClosest(Rml::Element* element, const char* attribute) {
   }
 
   return nullptr;
+}
+
+float getUnitScale(Rml::Element* element) {
+  Rml::ElementDocument* document = element->GetOwnerDocument();
+
+  // rem — размер шрифта документа
+  if (document && findClosest(element, CANVAS_ATTRIBUTE)) {
+    return document->GetComputedValues().font_size();
+  }
+
+  return Rml::ElementUtilities::GetDensityIndependentPixelRatio(element);
 }
 
 std::string readText(Rml::Element* element, const char* attribute) {
@@ -20,6 +33,10 @@ ModuleId readModule(Rml::Element* element) {
 
 Rml::Property makeLength(float value) {
   return Rml::Property(value, Rml::Unit::DP);
+}
+
+Rml::Property makeCanvasLength(float value) {
+  return Rml::Property(value, Rml::Unit::REM);
 }
 
 Rml::Element* addElement(Rml::Element* parent, const std::string& tag, const std::string& className, const std::string& text) {
