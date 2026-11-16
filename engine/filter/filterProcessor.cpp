@@ -18,6 +18,11 @@ namespace {
 
   constexpr float PERCENT = 100.0f;
   constexpr float SEMITONES_PER_OCTAVE = 12.0f;
+  constexpr double REFERENCE_HZ = 440.0; // Частота ноты REFERENCE_PITCH
+
+  // Опора Key track (D-114): нота с этой частотой срез не сдвигает. Опора низкая, поэтому почти любая нота сдвигает срез вверх
+  // и верх спектра достижим. Низ ручки (20 Гц) приходится на октаву ниже ноты: фильтр можно закрыть и под суб-осциллятором
+  constexpr double KEYTRACK_REFERENCE_HZ = 40.0;
 
   // Выше этой доли частоты дискретизации tan уходит в бесконечность
   constexpr double MAX_CUTOFF_RATIO = 0.49;
@@ -288,11 +293,12 @@ void FilterProcessor::process(const ProcessChunk& chunk) {
     this->lastOrder = order;
   }
 
-  // Срез идёт за нотой октава в октаву относительно A4: вне голоса высота равна A4 (D-111)
-  const float tracking = isKeytracked
-    ? (float)std::exp2((double)(chunk.voice->pitch - REFERENCE_PITCH) / SEMITONES_PER_OCTAVE)
+  // Срез идёт за нотой октава в октаву: ручка × частота ноты / 40 Гц (D-114). Вне голоса ноты нет, срез прежний
+  const bool isTracking = isKeytracked && chunk.voice->isVoice;
+  const float tracking = isTracking
+    ? (float)(REFERENCE_HZ * std::exp2((double)(chunk.voice->pitch - REFERENCE_PITCH) / SEMITONES_PER_OCTAVE) / KEYTRACK_REFERENCE_HZ)
     : 1.0f;
-  const ParameterRamp frequency = isKeytracked
+  const ParameterRamp frequency = isTracking
     ? ParameterRamp{ cutoff.start * tracking, cutoff.end * tracking }
     : cutoff;
 

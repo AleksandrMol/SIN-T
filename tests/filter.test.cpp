@@ -61,6 +61,7 @@ namespace {
   struct FilterSettings {
     std::vector<float> values;
     float pitch = REFERENCE_PITCH;
+    bool isVoice = true;
 
     FilterSettings() {
       for (const ParameterDescriptor& parameter : FILTER_DESCRIPTOR.parameters) {
@@ -94,7 +95,7 @@ namespace {
       ramps.push_back({ value, value });
     }
 
-    const VoiceContext voice = { settings.pitch, 1.0f, 0.0f, true };
+    const VoiceContext voice = { settings.pitch, 1.0f, 0.0f, true, settings.isVoice };
     AudioBuffer input{};
     AudioBuffer output{};
     const AudioBuffer* inputs[] = { &input };
@@ -208,16 +209,43 @@ TEST_CASE("Res поднимает пик на срезе LP и сужает по
   CHECK(measureDb(narrow, CUTOFF_HZ * 1.5f) < measureDb(withType(FILTER_TYPE::BAND_PASS, 1), CUTOFF_HZ * 1.5f) - 10.0f);
 }
 
-TEST_CASE("Key track сдвигает срез октава в октаву, вне голоса ничего не меняет (D-111)") {
+TEST_CASE("Key track: срез = ручка × частота ноты / 40 Гц, вне голоса ничего не меняет (D-114)") {
+  // Нота с частотой 40 Гц срез не сдвигает: 440·2^((p − 69)/12) = 40
+  const float referencePitch = REFERENCE_PITCH + 12.0f * std::log2(40.0f / 440.0f);
+
   FilterSettings tracked = withType(FILTER_TYPE::LOW_PASS, 4);
-  tracked.set(KEYTRACK, 1.0f);
-  tracked.pitch = REFERENCE_PITCH + 12.0f;
+  tracked.set(CUTOFF, 100.0f).set(KEYTRACK, 1.0f);
+  tracked.pitch = referencePitch;
+  CHECK(measureDb(tracked, 100.0f) == doctest::Approx(-3.01f).epsilon(0.1));
 
-  // Нота на октаву выше A4: срез 2 кГц
-  CHECK(measureDb(tracked, 2.0f * CUTOFF_HZ) == doctest::Approx(-3.01f).epsilon(0.1));
+  // На октаву выше — срез вдвое выше
+  tracked.pitch = referencePitch + 12.0f;
+  CHECK(measureDb(tracked, 200.0f) == doctest::Approx(-3.01f).epsilon(0.1));
 
+  // A4: 440 / 40 = 11
   tracked.pitch = REFERENCE_PITCH;
-  CHECK(measureDb(tracked, CUTOFF_HZ) == doctest::Approx(-3.01f).epsilon(0.1));
+  CHECK(measureDb(tracked, 1100.0f) == doctest::Approx(-3.01f).epsilon(0.1));
+
+  // Низ ручки — октава ниже ноты: у A4 это 220 Гц
+  tracked.set(CUTOFF, 20.0f);
+  CHECK(measureDb(tracked, 220.0f) == doctest::Approx(-3.01f).epsilon(0.1));
+
+  // Вне голоса (главный граф) срез прежний
+  tracked.set(CUTOFF, 100.0f);
+  tracked.isVoice = false;
+  CHECK(measureDb(tracked, 100.0f) == doctest::Approx(-3.01f).epsilon(0.1));
+}
+
+TEST_CASE("Key track: верх спектра доступен для всех нот от E1, а не только выше A4 (D-114)") {
+  // C3 на 1,75 октавы ниже A4: с опорой A4 верх ручки давал бы ~5,9 кГц
+  FilterSettings open = withType(FILTER_TYPE::LOW_PASS, 4);
+  open.set(CUTOFF, 20000.0f).set(KEYTRACK, 1.0f);
+  open.pitch = 48.0f;
+  CHECK(measureDb(open, 15000.0f) > -1.0f);
+
+  // E1 (41,2 Гц) — самая низкая нота, для которой верх ручки доходит до 20 кГц
+  open.pitch = 28.0f;
+  CHECK(measureDb(open, 12000.0f) > -1.0f);
 }
 
 TEST_CASE("По умолчанию фильтр звучит как прежний однополюсный (D-109)") {

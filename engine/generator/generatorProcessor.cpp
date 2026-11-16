@@ -67,6 +67,7 @@ VoiceContext GeneratorProcessor::makeContext(uint32_t slot, const ParameterRamp*
     .velocity = voice.velocity,
     .pitchBend = pitchBend,
     .gate = voice.stage == VOICE_STAGE::HELD,
+    .isVoice = true,
   };
 }
 

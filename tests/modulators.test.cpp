@@ -18,7 +18,7 @@ namespace {
   struct EnvFixture {
     EnvProcessor env;
     std::vector<ParameterRamp> parameters;
-    VoiceContext context = { REFERENCE_PITCH, 1.0f, 0.0f, true };
+    VoiceContext context = { REFERENCE_PITCH, 1.0f, 0.0f, true, true };
 
     EnvFixture() {
       this->env.prepare(SAMPLE_RATE);
@@ -61,7 +61,7 @@ namespace {
   struct LfoFixture {
     LfoProcessor lfo;
     std::vector<ParameterRamp> parameters;
-    VoiceContext context = { REFERENCE_PITCH, 1.0f, 0.0f, true };
+    VoiceContext context = { REFERENCE_PITCH, 1.0f, 0.0f, true, true };
     float tempo = 120.0f;
 
     LfoFixture() {
