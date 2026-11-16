@@ -1,5 +1,7 @@
 #include "./elementTools.h"
 
+#include <RmlUi/Core/ElementUtilities.h>
+
 Rml::Element* findClosest(Rml::Element* element, const char* attribute) {
   for (Rml::Element* current = element; current; current = current->GetParentNode()) {
     if (current->HasAttribute(attribute)) {
@@ -10,20 +12,15 @@ Rml::Element* findClosest(Rml::Element* element, const char* attribute) {
   return nullptr;
 }
 
-ScreenBox findScreenBox(Rml::Element* element) {
-  const Rml::Vector2f offset = element->GetAbsoluteOffset(Rml::BoxArea::Border);
-  const Rml::Vector2f size = element->GetBox().GetSize(Rml::BoxArea::Border);
-  Rml::Element* zoomed = findClosest(element, ZOOM_ATTRIBUTE);
+float getUnitScale(Rml::Element* element) {
+  Rml::ElementDocument* document = element->GetOwnerDocument();
 
-  if (!zoomed) {
-    return { offset, size, 1.0f };
+  // rem — размер шрифта документа
+  if (document && findClosest(element, CANVAS_ATTRIBUTE)) {
+    return document->GetComputedValues().font_size();
   }
 
-  // Растяжение идёт от угла: transform-origin у #world 0 0
-  const float zoom = zoomed->GetAttribute<float>(ZOOM_ATTRIBUTE, 1.0f);
-  const Rml::Vector2f origin = zoomed->GetAbsoluteOffset(Rml::BoxArea::Border);
-
-  return { origin + (offset - origin) * zoom, size * zoom, zoom };
+  return Rml::ElementUtilities::GetDensityIndependentPixelRatio(element);
 }
 
 std::string readText(Rml::Element* element, const char* attribute) {
@@ -36,6 +33,10 @@ ModuleId readModule(Rml::Element* element) {
 
 Rml::Property makeLength(float value) {
   return Rml::Property(value, Rml::Unit::DP);
+}
+
+Rml::Property makeCanvasLength(float value) {
+  return Rml::Property(value, Rml::Unit::REM);
 }
 
 Rml::Element* addElement(Rml::Element* parent, const std::string& tag, const std::string& className, const std::string& text) {

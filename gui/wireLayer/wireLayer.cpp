@@ -25,18 +25,14 @@ namespace {
   constexpr float ARROW_WIDTH = 5.0f;
 
   Rml::Vector2f findCenter(Rml::Element* element) {
-    const ScreenBox box = findScreenBox(element);
-
-    return box.offset + box.size * 0.5f;
+    return element->GetAbsoluteOffset(Rml::BoxArea::Border) + element->GetBox().GetSize(Rml::BoxArea::Border) * 0.5f;
   }
 
   /**
    * Провод упирается в левый край цели, а не в её центр: стрелка и значение ручки остаются видны
    */
   Rml::Vector2f findEnd(Rml::Element* element) {
-    const ScreenBox box = findScreenBox(element);
-
-    return { box.offset.x, box.offset.y + box.size.y * 0.5f };
+    return { element->GetAbsoluteOffset(Rml::BoxArea::Border).x, findCenter(element).y };
   }
 
   WireCurve makeCurve(Rml::Vector2f start, Rml::Vector2f end) {
@@ -232,24 +228,19 @@ uint64_t WireLayer::getAssembledMeshCount() const {
 
 std::vector<WireLayer::WireShape> WireLayer::collectShapes() const {
   std::vector<WireShape> shapes;
-  const float scale = this->getScale();
 
   shapes.reserve(this->wires.size() + 1);
 
-  // Провод растягивается вместе со схемой (D-119): толщина и стрелка по масштабу холста
+  // Толщина и стрелка в единицах того, откуда провод выходит: на холсте они растут с масштабом (D-120)
   for (const Wire& wire : this->wires) {
-    shapes.push_back({ findCenter(wire.from), findEnd(wire.to), wire.kind, wire.isSelected, scale * findScreenBox(wire.from).zoom });
+    shapes.push_back({ findCenter(wire.from), findEnd(wire.to), wire.kind, wire.isSelected, getUnitScale(wire.from) });
   }
 
   if (this->draftFrom) {
-    shapes.push_back({ findCenter(this->draftFrom), this->draftPoint, this->draftKind, false, scale * findScreenBox(this->draftFrom).zoom });
+    shapes.push_back({ findCenter(this->draftFrom), this->draftPoint, this->draftKind, false, getUnitScale(this->draftFrom) });
   }
 
   return shapes;
-}
-
-float WireLayer::getScale() const {
-  return this->GetContext()->GetDensityIndependentPixelRatio();
 }
 
 /**

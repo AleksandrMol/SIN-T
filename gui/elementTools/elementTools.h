@@ -12,24 +12,15 @@
 Rml::Element* findClosest(Rml::Element* element, const char* attribute);
 
 /**
- * Атрибут с масштабом холста у #world (D-119)
+ * Атрибут у #world: внутри него размеры в единицах холста rem (D-120)
  */
-inline constexpr const char* ZOOM_ATTRIBUTE = "data-zoom";
+inline constexpr const char* CANVAS_ATTRIBUTE = "data-canvas";
 
 /**
- * Рамка элемента на экране, px
+ * Сколько пикселей в единице размеров элемента: на холсте rem, он растёт с масштабом (D-120), в панелях dp.
+ * Нужно тем, кто рисует сам: декораторам, ручкам, проводам
  */
-struct ScreenBox {
-  Rml::Vector2f offset;
-  Rml::Vector2f size;
-  float zoom = 1.0f;
-};
-
-/**
- * RmlUi отдаёт положение и размер без transform, поэтому масштаб холста (D-119) учитывается здесь:
- * рамка растягивается от угла ближайшего предка с ZOOM_ATTRIBUTE
- */
-ScreenBox findScreenBox(Rml::Element* element);
+float getUnitScale(Rml::Element* element);
 
 std::string readText(Rml::Element* element, const char* attribute);
 ModuleId readModule(Rml::Element* element);
@@ -38,6 +29,11 @@ ModuleId readModule(Rml::Element* element);
  * Длина числом: не нужно собирать текст, который RmlUi тут же разбирал бы обратно
  */
 Rml::Property makeLength(float value);
+
+/**
+ * Длина в единицах холста: для блоков и всего внутри них (D-120)
+ */
+Rml::Property makeCanvasLength(float value);
 
 Rml::Element* addElement(Rml::Element* parent, const std::string& tag, const std::string& className, const std::string& text = "");
 void clearChildren(Rml::Element* element);

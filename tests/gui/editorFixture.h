@@ -15,7 +15,6 @@
 #include "../../clap/clap.h"
 #include "../../gui/editorDocument/editorDocument.h"
 #include "../../gui/editorView/editorView.h"
-#include "../../gui/elementTools/elementTools.h"
 #include "../../gui/rmlRuntime/rmlRuntime.h"
 #include "../../plugin/plugin.h"
 #include "../../plugin/pluginEditorBackend.h"
@@ -222,13 +221,16 @@ struct EditorFixture {
     return this->get(".port." + kind + "[data-module=\"" + std::to_string(module) + "\"][data-port=\"" + port + "\"]");
   }
 
-  /**
-   * Центр элемента на экране: с масштабом холста RmlUi отдаёт положение без растяжения (D-119)
-   */
-  Rml::Vector2f center(Rml::Element* element) const {
-    const ScreenBox box = findScreenBox(element);
+  Rml::Vector2f offset(Rml::Element* element) const {
+    return element->GetAbsoluteOffset(Rml::BoxArea::Border);
+  }
 
-    return box.offset + box.size * 0.5f;
+  Rml::Vector2f size(Rml::Element* element) const {
+    return element->GetBox().GetSize(Rml::BoxArea::Border);
+  }
+
+  Rml::Vector2f center(Rml::Element* element) const {
+    return this->offset(element) + this->size(element) * 0.5f;
   }
 
   /**

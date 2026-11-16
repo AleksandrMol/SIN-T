@@ -3,9 +3,6 @@
 #include <algorithm>
 #include <cmath>
 
-#include <RmlUi/Core/Transform.h>
-#include <RmlUi/Core/TransformPrimitive.h>
-
 #include "../elementTools/elementTools.h"
 #include "../graphLayout/graphLayout.h"
 #include "../gridDecorator/gridDecorator.h"
@@ -98,9 +95,9 @@ float EditorView::getZoom() const {
 }
 
 void EditorView::zoomCanvas(int steps) {
-  const ScreenBox canvas = findScreenBox(this->canvas);
+  const Rml::Vector2f middle = this->canvas->GetAbsoluteOffset(Rml::BoxArea::Border) + this->canvas->GetBox().GetSize(Rml::BoxArea::Border) * 0.5f;
 
-  this->zoomAt(canvas.offset + canvas.size * 0.5f, std::pow(ZOOM_STEP, (float)steps));
+  this->zoomAt(middle, std::pow(ZOOM_STEP, (float)steps));
 }
 
 void EditorView::releaseKeys() {
@@ -176,10 +173,10 @@ void EditorView::setWorldOffset() {
   this->world->SetProperty(Rml::PropertyId::Left, makeLength(pan.x));
   this->world->SetProperty(Rml::PropertyId::Top, makeLength(pan.y));
 
+  // Схема в rem, а rem — размер шрифта документа: в dp он сам идёт за масштабом окна (D-120).
   // Числом, а не текстом стиля: RmlUi разбирал бы дробь по локали хоста (D-069)
-  if (zoom != this->world->GetAttribute<float>(ZOOM_ATTRIBUTE, 1.0f)) {
-    this->world->SetAttribute(ZOOM_ATTRIBUTE, zoom);
-    this->world->SetProperty(Rml::PropertyId::Transform, Rml::Transform::MakeProperty({ Rml::Transforms::Scale2D(zoom) }));
+  if (zoom != this->grid->GetAttribute<float>(GRID_ZOOM_ATTRIBUTE, 1.0f)) {
+    this->document->SetProperty(Rml::PropertyId::FontSize, makeLength(zoom));
 
     // Отступ слоя сетки — её период: с новым размером слоя сетка строится заново под новый шаг
     const float period = GRID_PERIOD_DP * zoom;
@@ -196,7 +193,12 @@ void EditorView::setWorldOffset() {
 }
 
 Rml::Vector2f EditorView::toWorld(Rml::Vector2f point) const {
-  return (point - this->world->GetAbsoluteOffset(Rml::BoxArea::Border)) / (this->getScale() * this->getZoom());
+  // Угол схемы из прокрутки, а не из раскладки: несколько щелчков колеса приходят до неё, и раскладка ещё старая
+  const auto pan = this->pans.find(this->graph);
+  const Rml::Vector2f origin = this->canvas->GetAbsoluteOffset(Rml::BoxArea::Padding)
+    + (pan == this->pans.end() ? Rml::Vector2f(0.0f, 0.0f) : pan->second) * this->getScale();
+
+  return (point - origin) / (this->getScale() * this->getZoom());
 }
 
 void EditorView::zoomAt(Rml::Vector2f point, float factor) {
@@ -473,7 +475,7 @@ void EditorView::handleDragStart(Rml::Event& event) {
   } else if (kind == "block") {
     this->freezeLayout();
     this->drag.kind = DRAG_KIND::BLOCK;
-    this->drag.grabOffset = mouse - findScreenBox(element).offset;
+    this->drag.grabOffset = mouse - element->GetAbsoluteOffset(Rml::BoxArea::Border);
   } else if (kind == "knob") {
     if (const KnobView* view = this->scene.findKnob(element)) {
       this->drag.kind = DRAG_KIND::KNOB;
@@ -540,7 +542,7 @@ void EditorView::handleDrop(Rml::Event& event) {
 void EditorView::handleDragEnd() {
   switch (this->drag.kind) {
     case DRAG_KIND::BLOCK: {
-      const Rml::Vector2f offset = (this->drag.element->GetAbsoluteOffset(Rml::BoxArea::Border) - this->world->GetAbsoluteOffset(Rml::BoxArea::Border)) / this->getScale();
+      const Rml::Vector2f offset = this->toWorld(this->drag.element->GetAbsoluteOffset(Rml::BoxArea::Border));
 
       this->report(this->backend.apply(SetModulePosition{ readModule(this->drag.element), { offset.x, offset.y } }));
       break;

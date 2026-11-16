@@ -355,21 +355,21 @@ TEST_CASE_FIXTURE(EditorFixture, "Ctrl+колесо масштабирует в�
   const ModuleId output = this->model().getOutputId();
   Rml::Element* block = this->block(output);
   const Rml::Vector2f point = this->center(block) + Rml::Vector2f(-30.0f, 7.0f);
-  const Rml::Vector2f before = findScreenBox(block).offset;
-  const Rml::Vector2f size = findScreenBox(block).size;
+  const Rml::Vector2f before = this->offset(block);
+  const Rml::Vector2f blockSize = this->size(block);
 
   this->zoomAt(point, 1);
 
   // Точка под курсором осталась на месте, всё остальное растянулось от неё
   CHECK(this->view->getZoom() == doctest::Approx(1.1f));
-  CHECK(findScreenBox(block).offset.x == doctest::Approx(point.x + (before.x - point.x) * 1.1f).epsilon(0.002));
-  CHECK(findScreenBox(block).offset.y == doctest::Approx(point.y + (before.y - point.y) * 1.1f).epsilon(0.002));
-  CHECK(findScreenBox(block).size.x == doctest::Approx(size.x * 1.1f));
+  CHECK(this->offset(block).x == doctest::Approx(point.x + (before.x - point.x) * 1.1f).epsilon(0.002));
+  CHECK(this->offset(block).y == doctest::Approx(point.y + (before.y - point.y) * 1.1f).epsilon(0.002));
+  CHECK(this->size(block).x == doctest::Approx(blockSize.x * 1.1f).epsilon(0.01));
 
   this->zoomAt(point, -1);
   CHECK(this->view->getZoom() == doctest::Approx(1.0f));
-  CHECK(findScreenBox(block).offset.x == doctest::Approx(before.x).epsilon(0.002));
-  CHECK(findScreenBox(block).offset.y == doctest::Approx(before.y).epsilon(0.002));
+  CHECK(this->offset(block).x == doctest::Approx(before.x).epsilon(0.002));
+  CHECK(this->offset(block).y == doctest::Approx(before.y).epsilon(0.002));
 
   this->zoomAt(point, 30);
   CHECK(this->view->getZoom() == doctest::Approx(2.0f));
@@ -380,8 +380,88 @@ TEST_CASE_FIXTURE(EditorFixture, "Ctrl+колесо масштабирует в�
   CHECK_FALSE(this->model().findModule(output)->position.has_value());
 }
 
+TEST_CASE_FIXTURE(EditorFixture, "Несколько щелчков колеса за кадр не сдвигают точку под курсором (D-120)") {
+  const ModuleId output = this->model().getOutputId();
+  Rml::Element* block = this->block(output);
+  const Rml::Vector2f point = this->center(block) + Rml::Vector2f(-30.0f, 7.0f);
+  const Rml::Vector2f before = this->offset(block);
+
+  // Колесо присылает щелчки быстрее кадров: раскладка между ними не обновляется
+  this->moveMouse(point);
+
+  // Только в одну сторону: приближение и отдаление гасили бы ошибки друг друга
+  for (int index = 0; index < 3; index++) {
+    this->context->ProcessMouseWheel(Rml::Vector2f(0.0f, -1.0f), Rml::Input::KM_CTRL);
+  }
+
+  this->frame();
+
+  const float zoom = this->view->getZoom();
+
+  CHECK(zoom == doctest::Approx(1.331f));
+  CHECK(this->offset(block).x == doctest::Approx(point.x + (before.x - point.x) * zoom).epsilon(0.002));
+  CHECK(this->offset(block).y == doctest::Approx(point.y + (before.y - point.y) * zoom).epsilon(0.002));
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "При любом масштабе мышь попадает в блок по всей его видимой площади (D-120)") {
+  this->openGenerator();
+
+  Rml::Element* canvas = this->get("#canvas");
+  const Rml::Vector2f corner = this->offset(canvas);
+  const Rml::Vector2f end = corner + this->size(canvas);
+
+  // Под RmlUi с transform клик проваливался на холст там, где блок без растяжения лежал бы за краем холста
+  for (const int steps : { 3, -6, 2 }) {
+    this->zoomAt(this->center(canvas) + Rml::Vector2f(-150.0f, 40.0f), steps);
+
+    int checked = 0;
+
+    for (const auto& [id, module] : this->model().getModules()) {
+      if (module.owner != this->view->getGraph()) {
+        continue;
+      }
+
+      Rml::Element* block = this->block(id);
+      const Rml::Vector2f from = this->offset(block);
+      const Rml::Vector2f to = from + this->size(block);
+
+      for (float y = std::max(from.y, corner.y) + 3.0f; y < std::min(to.y, end.y) - 3.0f; y += 9.0f) {
+        for (float x = std::max(from.x, corner.x) + 3.0f; x < std::min(to.x, end.x) - 3.0f; x += 9.0f) {
+          this->context->ProcessMouseMove((int)x, (int)y, 0);
+          this->context->Update();
+
+          Rml::Element* hover = this->context->GetHoverElement();
+
+          CAPTURE(x);
+          CAPTURE(y);
+          CHECK((hover && block->Contains(hover)));
+          checked++;
+        }
+      }
+    }
+
+    CAPTURE(steps);
+    CHECK(checked > 100);
+  }
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Текст блока при масштабе того размера, каким виден: буквы не растягиваются (D-120)") {
+  const ModuleId output = this->model().getOutputId();
+  Rml::Element* title = this->block(output)->QuerySelector(".block-title");
+  Rml::Element* panel = this->get(".panel-title");
+  const float titleSize = title->GetComputedValues().font_size();
+  const float panelSize = panel->GetComputedValues().font_size();
+
+  this->zoomAt(this->center(this->get("#canvas")), 5);
+
+  CHECK(title->GetComputedValues().font_size() == doctest::Approx(titleSize * this->view->getZoom()));
+  CHECK(panel->GetComputedValues().font_size() == panelSize);
+}
+
 TEST_CASE_FIXTURE(EditorFixture, "Масштаб свой у главного графа и у генератора, как прокрутка (D-119)") {
-  Rml::Element* world = this->get("#world");
+  const auto unit = [&] {
+    return this->document->GetComputedValues().font_size();
+  };
   const Rml::Vector2f middle = this->center(this->get("#canvas"));
 
   this->zoomAt(middle, 3);
@@ -390,13 +470,13 @@ TEST_CASE_FIXTURE(EditorFixture, "Масштаб свой у главного г
 
   this->openGenerator();
   CHECK(this->view->getZoom() == 1.0f);
-  CHECK(world->GetAttribute<float>(ZOOM_ATTRIBUTE, 0.0f) == 1.0f);
+  CHECK(unit() == 1.0f);
 
   this->zoomAt(middle, -2);
   this->view->openGraph(std::nullopt);
   this->frame();
   CHECK(this->view->getZoom() == zoom);
-  CHECK(world->GetAttribute<float>(ZOOM_ATTRIBUTE, 0.0f) == zoom);
+  CHECK(unit() == doctest::Approx(zoom));
 }
 
 TEST_CASE_FIXTURE(EditorFixture, "Ctrl+= и Ctrl+- масштабируют вокруг центра холста, без Ctrl ничего (D-119)") {
@@ -449,14 +529,14 @@ TEST_CASE_FIXTURE(EditorFixture, "При масштабе ручка крути�
   // Блок идёт за мышью, а в модель ложится сдвиг в масштабе схемы
   Rml::Element* block = this->block(filter);
   const Rml::Vector2f title = this->center(block->QuerySelector(".block-title"));
-  const Rml::Vector2f before = findScreenBox(block).offset;
+  const Rml::Vector2f before = this->offset(block);
 
   this->dragTo(title, title + Rml::Vector2f(60.0f, 40.0f));
 
   const ModulePosition moved = *this->model().findModule(filter)->position;
 
-  CHECK(findScreenBox(block).offset.x == doctest::Approx(before.x + 60.0f).epsilon(0.002));
-  CHECK(findScreenBox(block).offset.y == doctest::Approx(before.y + 40.0f).epsilon(0.002));
+  CHECK(this->offset(block).x == doctest::Approx(before.x + 60.0f).epsilon(0.002));
+  CHECK(this->offset(block).y == doctest::Approx(before.y + 40.0f).epsilon(0.002));
 
   this->dragTo(this->center(block->QuerySelector(".block-title")), this->center(block->QuerySelector(".block-title")) + Rml::Vector2f(60.0f, 0.0f));
   CHECK(this->model().findModule(filter)->position->x == doctest::Approx(moved.x + 60.0f / zoom).epsilon(0.002));
@@ -473,8 +553,8 @@ TEST_CASE_FIXTURE(EditorFixture, "При масштабе ручка крути�
 
   const ModuleId added = this->findModule("lfo");
 
-  CHECK(findScreenBox(this->block(added)).offset.x == doctest::Approx(free.x).epsilon(0.01));
-  CHECK(findScreenBox(this->block(added)).offset.y == doctest::Approx(free.y).epsilon(0.01));
+  CHECK(this->offset(this->block(added)).x == doctest::Approx(free.x).epsilon(0.01));
+  CHECK(this->offset(this->block(added)).y == doctest::Approx(free.y).epsilon(0.01));
 }
 
 TEST_CASE_FIXTURE(EditorFixture, "Провода идут к растянутым портам и толще в той же мере (D-119)") {

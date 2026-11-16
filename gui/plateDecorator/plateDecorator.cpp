@@ -1,5 +1,7 @@
 #include "./plateDecorator.h"
 
+#include "../elementTools/elementTools.h"
+
 #include <RmlUi/Core/ElementUtilities.h>
 
 #include <algorithm>
@@ -39,7 +41,7 @@ namespace {
         }
 
         const Rml::RenderBox box = element->GetRenderBox(paintArea);
-        const float scale = Rml::ElementUtilities::GetDensityIndependentPixelRatio(element);
+        const float scale = getUnitScale(element);
         Rml::Vector2f textureScale(0.0f, 0.0f);
 
         if (this->textureIndex >= 0) {

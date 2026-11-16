@@ -725,7 +725,7 @@ TEST_CASE_FIXTURE(ViewUpdateFixture, "Провод с теми же концам
   this->checkWireMesh();
 }
 
-TEST_CASE_FIXTURE(ViewUpdateFixture, "Провод внутри растянутого холста идёт к растянутым концам и толще в той же мере (D-119)") {
+TEST_CASE_FIXTURE(ViewUpdateFixture, "Провод с холста толще при масштабе, провод из панели нет (D-120)") {
   const auto height = [](const Rml::Mesh& mesh) {
     const auto [top, bottom] = std::ranges::minmax(mesh.vertices | std::views::transform([](const Rml::Vertex& vertex) {
       return vertex.position.y;
@@ -734,36 +734,32 @@ TEST_CASE_FIXTURE(ViewUpdateFixture, "Провод внутри растянут
     return bottom - top;
   };
 
-  this->wires()->setWires({ { this->addPoint(100, 100), this->addPoint(300, 100), WIRE_KIND::AUDIO } });
-  this->render();
+  // Точки внутри холста: их провод в единицах холста rem, а rem — размер шрифта документа
+  Rml::Element* canvas = this->document->AppendChild(this->document->CreateElement("div"));
 
-  const float plain = height(this->wires()->getMesh());
+  canvas->SetAttribute(CANVAS_ATTRIBUTE, "");
 
-  // Угол растянутого слоя в начале окна: точка (100, 100) раскладки на экране в (200, 200)
-  Rml::Element* zoomed = this->document->AppendChild(this->document->CreateElement("div"));
-
-  zoomed->SetAttribute("style", "position: absolute; left: 0px; top: 0px; width: 0px; height: 0px;");
-  zoomed->SetAttribute(ZOOM_ATTRIBUTE, 2.0f);
-
-  const auto addZoomedPoint = [&](int x, int y) {
-    Rml::Element* point = zoomed->AppendChild(this->document->CreateElement("div"));
+  const auto addCanvasPoint = [&](int x, int y) {
+    Rml::Element* point = canvas->AppendChild(this->document->CreateElement("div"));
 
     point->SetAttribute("style", "position: absolute; left: " + std::to_string(x) + "px; top: " + std::to_string(y) + "px; width: 0px; height: 0px;");
 
     return point;
   };
 
-  this->wires()->setWires({ { addZoomedPoint(100, 100), addZoomedPoint(300, 100), WIRE_KIND::AUDIO } });
+  this->wires()->setWires({ { addCanvasPoint(100, 100), addCanvasPoint(300, 100), WIRE_KIND::AUDIO } });
+  this->draft()->setDraft(this->addPoint(100, 300), WIRE_KIND::AUDIO);
+  this->draft()->moveDraft(Rml::Vector2f(300.0f, 300.0f));
+  this->render();
+
+  const float canvasPlain = height(this->wires()->getMesh());
+  const float panelPlain = height(this->draft()->getMesh());
+
+  this->document->SetProperty(Rml::PropertyId::FontSize, Rml::Property(2.0f, Rml::Unit::DP));
   this->checkWireMesh();
 
-  const Rml::Mesh& mesh = this->wires()->getMesh();
-  const auto [left, right] = std::ranges::minmax(mesh.vertices | std::views::transform([](const Rml::Vertex& vertex) {
-    return vertex.position.x;
-  }));
-
-  CHECK(left == doctest::Approx(200.0f).epsilon(0.02));
-  CHECK(right == doctest::Approx(600.0f).epsilon(0.02));
-  CHECK(height(mesh) == doctest::Approx(plain * 2.0f).epsilon(0.05));
+  CHECK(height(this->wires()->getMesh()) == doctest::Approx(canvasPlain * 2.0f).epsilon(0.05));
+  CHECK(height(this->draft()->getMesh()) == doctest::Approx(panelPlain));
 }
 
 TEST_CASE_FIXTURE(ViewUpdateFixture, "Новый провод с нулевыми концами не считается уже посчитанным (D-090)") {

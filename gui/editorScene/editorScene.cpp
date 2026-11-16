@@ -601,7 +601,7 @@ void EditorScene::buildPorts(Rml::Element* block, const ModuleInstance& module) 
   const ModuleDescriptor& descriptor = *module.descriptor;
 
   const auto placeRow = [](Rml::Element* port, size_t row) {
-    port->SetProperty(Rml::PropertyId::Top, makeLength(PORT_FIRST_TOP + (float)row * PORT_STEP));
+    port->SetProperty(Rml::PropertyId::Top, makeCanvasLength(PORT_FIRST_TOP + (float)row * PORT_STEP));
   };
 
   for (size_t index = 0; index < descriptor.inputs.size(); index++) {
@@ -762,8 +762,8 @@ void EditorScene::buildMatrix() {
 }
 
 void EditorScene::setBlockPosition(Rml::Element* block, ModulePosition position) {
-  block->SetProperty(Rml::PropertyId::Left, makeLength(position.x));
-  block->SetProperty(Rml::PropertyId::Top, makeLength(position.y));
+  block->SetProperty(Rml::PropertyId::Left, makeCanvasLength(position.x));
+  block->SetProperty(Rml::PropertyId::Top, makeCanvasLength(position.y));
 }
 
 const KnobView* EditorScene::findKnob(const Rml::Element* element) const {

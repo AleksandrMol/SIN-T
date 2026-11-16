@@ -17,9 +17,15 @@ const char* const EDITOR_DOCUMENT = R"RML(
     width: 100%; height: 100%;
     display: flex; flex-direction: column;
     background-color: #07080a; color: #d6dbe3;
-    font-family: "Jura"; font-size: 12dp; font-weight: 500;
+    font-family: "Jura"; font-size: 1dp; font-weight: 500;
     padding: 4dp;
   }
+
+  /*
+    Масштаб холста (D-120): всё внутри схемы задано в rem, а rem — размер шрифта документа.
+    Он равен 1dp и растёт вместе с масштабом, поэтому панелям размер шрифта задан отдельно в dp
+  */
+  #toolbar, #nav, #screen, #bottom, #popup, #prompt, #toast { font-size: 12dp; }
 
   /* Полоса прокрутки: жёлоб тёмного стекла и металлический ползунок с насечкой, отступ не даёт ей лечь на фаску панели */
   scrollbarvertical { width: 12dp; margin: 6dp 4dp 6dp 0; }
@@ -107,54 +113,54 @@ const char* const EDITOR_DOCUMENT = R"RML(
       radial-gradient(circle farthest-corner at 50% 40%, #28405c1c 0%, #00000000 55%, #00000070 100%);
     box-shadow: #000000e0 0dp 3dp 8dp inset;
   }
-  #world { position: absolute; left: 0; top: 0; width: 1dp; height: 1dp; transform-origin: 0 0; }
+  #world { position: absolute; left: 0; top: 0; width: 1dp; height: 1dp; }
   #wires { z-index: 5; }
   #draft { z-index: 20; }
 
   .block {
-    position: absolute; width: 252dp; box-sizing: border-box;
-    border: 1dp #0b0d10; border-radius: 4dp; drag: drag;
+    position: absolute; width: 252rem; box-sizing: border-box; font-size: 12rem;
+    border: 1rem #0b0d10; border-radius: 4rem; drag: drag;
     decorator:
       linear-gradient(115deg, #ffffff00 10%, #ffffff16 26%, #ffffff00 42%, #00000018 56%, #ffffff00 66%, #ffffff0c 80%, #ffffff00 94%) padding-box,
       image(sint:brushed repeat) padding-box,
       linear-gradient(180deg, #2e333b 0%, #23272e 45%, #1b1e23 100%) padding-box,
       linear-gradient(135deg, #d0d9e4 0%, #7d8795 15%, #474f5a 45%, #2a2f36 100%) border-box;
-    box-shadow: #000000 0dp 0dp 0dp 1dp, #000000b0 0dp 4dp 10dp;
+    box-shadow: #000000 0rem 0rem 0rem 1rem, #000000b0 0rem 4rem 10rem;
   }
   /* Рамка закрыта кромкой, поэтому наведение и заглушка видны по обводке тенью */
-  .block:hover { box-shadow: #3d8de870 0dp 0dp 0dp 1dp, #000000c0 0dp 5dp 12dp; }
-  .block.stub { box-shadow: #c0485c 0dp 0dp 0dp 1dp, #000000b0 0dp 4dp 10dp; }
-  .block.small { width: 134dp; }
+  .block:hover { box-shadow: #3d8de870 0rem 0rem 0rem 1rem, #000000c0 0rem 5rem 12rem; }
+  .block.stub { box-shadow: #c0485c 0rem 0rem 0rem 1rem, #000000b0 0rem 4rem 10rem; }
+  .block.small { width: 134rem; }
 
   .block-header {
     display: flex; flex-direction: row; align-items: center;
-    height: 24dp; padding: 0 6dp 0 10dp;
+    height: 24rem; padding: 0 6rem 0 10rem;
     decorator:
       linear-gradient(100deg, #ffffff00 4%, #ffffff22 20%, #ffffff00 36%, #00000016 50%, #ffffff00 60%, #ffffff12 76%, #ffffff00 92%),
       image(sint:brushed repeat),
       linear-gradient(180deg, #4a515c 0%, #363c45 50%, #2a2e35 100%);
-    border-bottom: 1dp #0b0d10; border-radius: 3dp 3dp 0 0;
+    border-bottom: 1rem #0b0d10; border-radius: 3rem 3rem 0 0;
   }
-  .block-title { flex: 1 1 auto; white-space: nowrap; overflow: hidden; color: #e2e6ec; font-effect: shadow(0dp 1dp #000000a0); }
+  .block-title { flex: 1 1 auto; white-space: nowrap; overflow: hidden; color: #e2e6ec; font-effect: shadow(0rem 1rem #000000a0); }
   .block-button {
     width: 16dp; height: 16dp; line-height: 15dp; margin-left: 4dp; text-align: center;
     border-radius: 3dp; color: #8a93a1; cursor: pointer;
   }
   .block-button:hover { background-color: #4a525e; color: #ffffff; }
   .power-dot {
-    width: 8dp; height: 8dp; margin: 4dp auto 0; border-radius: 4dp; pointer-events: none;
+    width: 8rem; height: 8rem; margin: 4rem auto 0; border-radius: 4rem; pointer-events: none;
     decorator: radial-gradient(circle farthest-side at 35% 30%, #eaffde 0%, #8ee07a 35%, #3f9233 100%);
-    box-shadow: #000000a0 0dp 0dp 0dp 1dp, #7fd36a50 0dp 0dp 5dp 1dp;
+    box-shadow: #000000a0 0rem 0rem 0rem 1rem, #7fd36a50 0rem 0rem 5rem 1rem;
   }
   .disabled .power-dot {
     decorator: radial-gradient(circle farthest-side at 35% 30%, #8a919c 0%, #454b55 45%, #22262c 100%);
-    box-shadow: #000000a0 0dp 0dp 0dp 1dp;
+    box-shadow: #000000a0 0rem 0rem 0rem 1rem;
   }
 
   /* Высоту блока знает авторасстановка (getBlockHeight в graphLayout): правка размеров здесь требует правки и там, тест сверяет их */
-  .block-body { display: flex; flex-direction: row; flex-wrap: wrap; padding: 6dp 4dp; }
-  .block-note { padding: 4dp 10dp 8dp; line-height: 16dp; color: #7f8896; }
-  .open-button { margin: 0 10dp 8dp; text-align: center; }
+  .block-body { display: flex; flex-direction: row; flex-wrap: wrap; padding: 6rem 4rem; }
+  .block-note { padding: 4rem 10rem 8rem; line-height: 16rem; color: #7f8896; }
+  .open-button { margin: 0 10rem 8rem; text-align: center; }
 
 )RML"
 R"RML(
@@ -169,80 +175,93 @@ R"RML(
   }
   .knob-mark.unexported { left: 8dp; right: auto; background-color: #e0566c; }
 
+  /* Детали, общие с панелями, на холсте в единицах схемы rem: они масштабируются вместе с ней (D-120) */
+  .block .knob-cell { width: 60rem; height: 72rem; }
+  .block .knob-cell.legal knob { border-radius: 19rem; }
+  .block knob { width: 38rem; height: 38rem; }
+  .block .knob-name { font-size: 9rem; }
+  .block .knob-value { font-size: 10rem; }
+  .block .knob-mark { right: 8rem; width: 6rem; height: 6rem; border-radius: 3rem; }
+  .block .knob-mark.unexported { left: 8rem; right: auto; }
+  .block .block-button { width: 16rem; height: 16rem; line-height: 15rem; margin-left: 4rem; border-radius: 3rem; }
+  .block .button { height: 26rem; line-height: 26rem; padding: 0 12rem; decorator: plate(button 3rem none); font-effect: shadow(0rem 1rem #000000a0); }
+  .block .button:hover { decorator: plate(button-hover 3rem none); }
+  .block .button:active { decorator: plate(button-active 3rem none); }
+
   /*
     Лицевая сторона осциллятора (D-108): волна переключается стрелками, на экране поля высоты тона сверху
     и фазы снизу, под экраном ряд ручек. Поле работает как ручка: подпись и число не ловят мышь,
     поэтому щелчок, колесо и провод модуляции попадают в само поле
   */
-  .osc-face { flex-direction: column; flex-wrap: nowrap; padding: 6dp 6dp 2dp; }
-  .wave-select { display: flex; flex-direction: row; align-items: center; height: 20dp; margin-bottom: 4dp; }
+  .osc-face { flex-direction: column; flex-wrap: nowrap; padding: 6rem 6rem 2rem; }
+  .wave-select { display: flex; flex-direction: row; align-items: center; height: 20rem; margin-bottom: 4rem; }
   .step-button {
-    flex: 0 0 20dp; height: 20dp; line-height: 18dp; text-align: center; font-size: 14dp;
-    decorator: plate(button 2dp none); color: #aeb8c6; cursor: pointer;
+    flex: 0 0 20rem; height: 20rem; line-height: 18rem; text-align: center; font-size: 14rem;
+    decorator: plate(button 2rem none); color: #aeb8c6; cursor: pointer;
   }
-  .step-button:hover { decorator: plate(button-hover 2dp none); color: #ffffff; }
-  .step-button:active { decorator: plate(button-active 2dp none); color: #ffffff; }
-  .osc-screen { padding: 3dp; decorator: plate(display 4dp none); }
+  .step-button:hover { decorator: plate(button-hover 2rem none); color: #ffffff; }
+  .step-button:active { decorator: plate(button-active 2rem none); color: #ffffff; }
+  .osc-screen { padding: 3rem; decorator: plate(display 4rem none); }
   .field-row { display: flex; flex-direction: row; }
   .field {
-    position: relative; display: flex; flex-direction: row; align-items: center; flex: 1 1 0dp;
-    height: 18dp; padding: 0 5dp; margin-right: 3dp; box-sizing: border-box;
-    background-color: #ffffff0a; border-radius: 2dp; cursor: pointer; drag: drag;
+    position: relative; display: flex; flex-direction: row; align-items: center; flex: 1 1 0rem;
+    height: 18rem; padding: 0 5rem; margin-right: 3rem; box-sizing: border-box;
+    background-color: #ffffff0a; border-radius: 2rem; cursor: pointer; drag: drag;
   }
   .field:last-child { margin-right: 0; }
   .field:hover { background-color: #ffffff16; }
   .field.legal { background-color: #f0923a38; }
   /* Пластина рисуется поверх фона, поэтому наведение и подсветка цели провода у Wave — полупрозрачный слой над ней */
-  .field.wave-name { height: 20dp; margin: 0 4dp; background-color: #00000000; decorator: plate(display 3dp none); }
-  .field.wave-name:hover { decorator: linear-gradient(180deg, #ffffff10 0%, #ffffff10 100%), plate(display 3dp none); }
-  .field.wave-name.legal { decorator: linear-gradient(180deg, #f0923a38 0%, #f0923a38 100%), plate(display 3dp none); }
+  .field.wave-name { height: 20rem; margin: 0 4rem; background-color: #00000000; decorator: plate(display 3rem none); }
+  .field.wave-name:hover { decorator: linear-gradient(180deg, #ffffff10 0%, #ffffff10 100%), plate(display 3rem none); }
+  .field.wave-name.legal { decorator: linear-gradient(180deg, #f0923a38 0%, #f0923a38 100%), plate(display 3rem none); }
   /* Четыре поля высоты тона в ряд: отступы меньше, ширины по самому длинному значению «-4», «-48», «-99.9», «-47.99» */
-  .pitch-row .field { padding: 0 4dp; }
-  .pitch-row .field-name { margin-right: 3dp; }
+  .pitch-row .field { padding: 0 4rem; }
+  .pitch-row .field-name { margin-right: 3rem; }
   .pitch-octave { flex-grow: 43; }
   .pitch-semi { flex-grow: 53; }
   .pitch-fine { flex-grow: 60; }
   .pitch-coarse { flex-grow: 67; }
-  .field-icon { flex: 0 0 auto; margin-right: 4dp; color: #7f8896; font-size: 13dp; pointer-events: none; }
-  .field-name { flex: 0 0 auto; margin-right: 4dp; color: #7f8896; font-size: 9dp; font-weight: 600; white-space: nowrap; pointer-events: none; }
-  .field-value { flex: 1 1 auto; text-align: right; color: #9fc4f5; font-size: 11dp; white-space: nowrap; overflow: hidden; pointer-events: none; }
+  .field-icon { flex: 0 0 auto; margin-right: 4rem; color: #7f8896; font-size: 13rem; pointer-events: none; }
+  .field-name { flex: 0 0 auto; margin-right: 4rem; color: #7f8896; font-size: 9rem; font-weight: 600; white-space: nowrap; pointer-events: none; }
+  .field-value { flex: 1 1 auto; text-align: right; color: #9fc4f5; font-size: 11rem; white-space: nowrap; overflow: hidden; pointer-events: none; }
   .wave-name .field-value { text-align: center; }
-  .field .knob-mark { right: 2dp; top: 2dp; width: 4dp; height: 4dp; border-radius: 2dp; }
-  .field .knob-mark.unexported { left: 2dp; right: auto; }
-  .wave-screen { height: 60dp; margin: 3dp 0; }
-  .knob-row { display: flex; flex-direction: row; justify-content: center; margin-top: 4dp; }
-  .osc-face .knob-cell { width: 46dp; }
-  .knob-divider { width: 0; margin: 4dp 3dp 8dp; border-left: 1dp #0b0d10; border-right: 1dp #ffffff14; }
+  .field .knob-mark { right: 2rem; top: 2rem; width: 4rem; height: 4rem; border-radius: 2rem; }
+  .field .knob-mark.unexported { left: 2rem; right: auto; }
+  .wave-screen { height: 60rem; margin: 3rem 0; }
+  .knob-row { display: flex; flex-direction: row; justify-content: center; margin-top: 4rem; }
+  .osc-face .knob-cell { width: 46rem; }
+  .knob-divider { width: 0; margin: 4rem 3rem 8rem; border-left: 1rem #0b0d10; border-right: 1rem #ffffff14; }
 
   /*
     Лицевая сторона фильтра (D-112): тип и крутизна переключаются стрелками, как волна осциллятора,
     Key track — кнопка с клавиатурой. Спрятанный переключатель крутизны место сохраняет: высота блока одна при любом типе
   */
-  .module-face { flex-direction: column; flex-wrap: nowrap; padding: 6dp 6dp 2dp; }
-  .step-select { display: flex; flex-direction: row; align-items: center; flex: 1 1 0dp; height: 20dp; }
-  .module-face > .step-select { flex: 0 0 auto; margin-bottom: 4dp; }
+  .module-face { flex-direction: column; flex-wrap: nowrap; padding: 6rem 6rem 2rem; }
+  .step-select { display: flex; flex-direction: row; align-items: center; flex: 1 1 0rem; height: 20rem; }
+  .module-face > .step-select { flex: 0 0 auto; margin-bottom: 4rem; }
   .step-select.is-hidden { visibility: hidden; }
-  .field.step-name { height: 20dp; margin: 0 4dp; background-color: #00000000; decorator: plate(display 3dp none); }
-  .field.step-name:hover { decorator: linear-gradient(180deg, #ffffff10 0%, #ffffff10 100%), plate(display 3dp none); }
-  .field.step-name.legal { decorator: linear-gradient(180deg, #f0923a38 0%, #f0923a38 100%), plate(display 3dp none); }
+  .field.step-name { height: 20rem; margin: 0 4rem; background-color: #00000000; decorator: plate(display 3rem none); }
+  .field.step-name:hover { decorator: linear-gradient(180deg, #ffffff10 0%, #ffffff10 100%), plate(display 3rem none); }
+  .field.step-name.legal { decorator: linear-gradient(180deg, #f0923a38 0%, #f0923a38 100%), plate(display 3rem none); }
   .step-name .field-value { text-align: center; }
-  .face-screen { padding: 3dp; decorator: plate(display 4dp none); }
-  .filter-screen { height: 66dp; }
-  .filter-options { display: flex; flex-direction: row; align-items: center; height: 20dp; margin-top: 4dp; }
+  .face-screen { padding: 3rem; decorator: plate(display 4rem none); }
+  .filter-screen { height: 66rem; }
+  .filter-options { display: flex; flex-direction: row; align-items: center; height: 20rem; margin-top: 4rem; }
   .toggle-button {
-    flex: 0 0 30dp; height: 20dp; margin-left: 6dp; box-sizing: border-box; padding: 4dp 0 0 6dp;
-    decorator: plate(button 2dp none); cursor: pointer;
+    flex: 0 0 30rem; height: 20rem; margin-left: 6rem; box-sizing: border-box; padding: 4rem 0 0 6rem;
+    decorator: plate(button 2rem none); cursor: pointer;
   }
-  .toggle-button:hover { decorator: plate(button-hover 2dp none); }
-  .toggle-button:active { decorator: plate(button-active 2dp none); }
-  .keys-icon { position: relative; width: 18dp; height: 12dp; box-sizing: border-box; border: 1dp #7f8896; border-radius: 1dp; background-color: #c9d0da30; }
+  .toggle-button:hover { decorator: plate(button-hover 2rem none); }
+  .toggle-button:active { decorator: plate(button-active 2rem none); }
+  .keys-icon { position: relative; width: 18rem; height: 12rem; box-sizing: border-box; border: 1rem #7f8896; border-radius: 1rem; background-color: #c9d0da30; }
   .toggle-button.is-on .keys-icon { border-color: #9fc4f5; background-color: #3d8de880; }
-  .black-key { position: absolute; top: 0; width: 3dp; height: 6dp; background-color: #7f8896; }
+  .black-key { position: absolute; top: 0; width: 3rem; height: 6rem; background-color: #7f8896; }
   .toggle-button.is-on .black-key { background-color: #9fc4f5; }
-  .key-0 { left: 2dp; }
-  .key-1 { left: 7dp; }
-  .key-2 { left: 12dp; }
-  .module-face .knob-cell { width: 46dp; }
+  .key-0 { left: 2rem; }
+  .key-1 { left: 7rem; }
+  .key-2 { left: 12rem; }
+  .module-face .knob-cell { width: 46rem; }
 
   /*
     Порт — гнездо в металле (D-100): оправа с фаской, свет сверху слева, внутри цветной сердечник.
@@ -281,6 +300,14 @@ R"RML(
   .port.output { right: -8dp; }
   .port-label { position: absolute; right: 12dp; color: #f0923a; font-size: 10dp; font-weight: 600; pointer-events: none; }
   .source .port { right: 0; top: 3dp; }
+  .block .port {
+    width: 14rem; height: 14rem; border-width: 2rem; border-radius: 7rem;
+    box-shadow: #000000 0rem 0rem 0rem 1rem, #00000090 0rem 2rem 3rem 1rem;
+  }
+  .block .port.modulation { border-radius: 3rem; }
+  .block .port.input { left: -8rem; }
+  .block .port.output { right: -8rem; }
+  .block .port-label { right: 12rem; font-size: 10rem; }
 
   #wire-remove {
     position: absolute; width: 20dp; height: 20dp; line-height: 19dp; text-align: center;
@@ -389,7 +416,7 @@ R"RML(
     <div id="canvas" data-drag="canvas">
       <div id="grid"></div>
       <div id="canvas-shade"></div>
-      <div id="world"></div>
+      <div id="world" data-canvas=""></div>
       <wire-layer id="wires"></wire-layer>
       <div id="wire-remove" class="hidden" data-action="remove-wire">×</div>
     </div>
