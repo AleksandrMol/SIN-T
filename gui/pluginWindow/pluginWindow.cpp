@@ -49,14 +49,7 @@ namespace {
   }
 
   Rml::Input::KeyIdentifier toRmlKey(uint32_t key, uint32_t keycode) {
-    // Не латинская буква: раскладка не английская, сочетание берётся по физической клавише
-    if (key > 0x7F) {
-      if (const std::optional<char> letter = findLatinLetter(keycode)) {
-        key = (uint32_t)*letter;
-      }
-    }
-
-    switch (key) {
+    switch (resolveShortcutKey(key, keycode)) {
       case PUGL_KEY_BACKSPACE:
         return Rml::Input::KI_BACK;
       case PUGL_KEY_DELETE:
