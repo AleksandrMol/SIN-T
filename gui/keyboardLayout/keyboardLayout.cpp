@@ -1,34 +1,36 @@
 #include "./keyboardLayout.h"
 
-#include <string_view>
+namespace {
+  constexpr uint32_t NO_SYMBOL = 0;
 
-uint32_t resolveShortcutKey(uint32_t key, uint32_t keycode) {
-  const bool isSpecial = key >= 0xE000 && key <= 0xF8FF;
+  // Особые keysym X11: управляющие клавиши, цифровой блок, функциональные (XK_BackSpace, XK_KP_Add, XK_F1)
+  constexpr uint32_t SPECIAL_FIRST = 0xFF00;
+  constexpr uint32_t SPECIAL_LAST = 0xFFFF;
 
-  if ((key == 0 || key > 0x7F) && !isSpecial) {
-    if (const std::optional<char> letter = findLatinLetter(keycode)) {
-      return (uint32_t)*letter;
-    }
+  bool isPrintableAscii(uint32_t keysym) {
+    return keysym >= 0x20 && keysym <= 0x7E;
   }
 
-  return key;
+  bool isLatinLetter(uint32_t keysym) {
+    return keysym >= 'a' && keysym <= 'z';
+  }
 }
 
-std::optional<char> findLatinLetter(uint32_t keycode) {
-  constexpr struct {
-    uint32_t first;
-    std::string_view letters;
-  } ROWS[] = {
-    { 24, "qwertyuiop" },
-    { 38, "asdfghjkl" },
-    { 52, "zxcvbnm" },
-  };
+uint32_t resolveShortcutKey(uint32_t puglKey, uint32_t currentKeysym, std::span<const uint32_t> groupKeysyms) {
+  if (isPrintableAscii(currentKeysym)) {
+    return currentKeysym;
+  }
 
-  for (const auto& row : ROWS) {
-    if (keycode >= row.first && keycode < row.first + row.letters.size()) {
-      return row.letters[keycode - row.first];
+  if (currentKeysym == NO_SYMBOL || (currentKeysym >= SPECIAL_FIRST && currentKeysym <= SPECIAL_LAST)) {
+    return puglKey;
+  }
+
+  for (const uint32_t keysym : groupKeysyms) {
+    if (isLatinLetter(keysym)) {
+      return keysym;
     }
   }
 
-  return std::nullopt;
+  // Нелатинская клавиша без латинской пары: символу от pugl верить нельзя
+  return NO_SYMBOL;
 }

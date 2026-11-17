@@ -9,16 +9,17 @@
 #include <cmath>
 #include <cstdio>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "../editorBackend/editorBackend.h"
 #include "../editorDocument/editorDocument.h"
 #include "../editorView/editorView.h"
-#include "../keyboardLayout/keyboardLayout.h"
 #include "../logoImage/logoImage.h"
 #include "../metalTextures/metalTextures.h"
 #include "../rmlRuntime/rmlRuntime.h"
+#include "../x11Keyboard/x11Keyboard.h"
 
 namespace {
   constexpr uint32_t DEFAULT_WIDTH = 1200;
@@ -48,8 +49,8 @@ namespace {
     return result;
   }
 
-  Rml::Input::KeyIdentifier toRmlKey(uint32_t key, uint32_t keycode) {
-    switch (resolveShortcutKey(key, keycode)) {
+  Rml::Input::KeyIdentifier toRmlKey(uint32_t key) {
+    switch (key) {
       case PUGL_KEY_BACKSPACE:
         return Rml::Input::KI_BACK;
       case PUGL_KEY_DELETE:
@@ -285,10 +286,10 @@ struct PluginWindow::Implementation {
         }
         break;
       case PUGL_KEY_PRESS:
-        this->context->ProcessKeyDown(toRmlKey(event->key.key, event->key.keycode), toRmlModifiers(event->key.state));
+        this->context->ProcessKeyDown(this->findKey(event->key), toRmlModifiers(event->key.state));
         break;
       case PUGL_KEY_RELEASE:
-        this->context->ProcessKeyUp(toRmlKey(event->key.key, event->key.keycode), toRmlModifiers(event->key.state));
+        this->context->ProcessKeyUp(this->findKey(event->key), toRmlModifiers(event->key.state));
         break;
       case PUGL_TEXT:
         // Управляющие символы уже пришли как нажатие клавиши
@@ -303,6 +304,13 @@ struct PluginWindow::Implementation {
     this->isDirty = true;
 
     return PUGL_SUCCESS;
+  }
+
+  /**
+   * Клавиша для RmlUi. Символ от pugl в нелатинской раскладке — мусор, поэтому он берётся из раскладок X11
+   */
+  Rml::Input::KeyIdentifier findKey(const PuglKeyEvent& key) const {
+    return toRmlKey(findShortcutKey(puglGetNativeWorld(this->world), key.key, key.keycode));
   }
 
   bool isRedrawNeeded() const {

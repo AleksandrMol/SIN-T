@@ -156,6 +156,7 @@ if(SINT_BUILD_GUI)
   # Окно: pugl и OpenGL
   add_library(sint_gui_window STATIC
     gui/pluginWindow/pluginWindow.cpp
+    gui/x11Keyboard/x11Keyboard.cpp
     ${rmlui_SOURCE_DIR}/Backends/RmlUi_Renderer_GL3.cpp
   )
   target_include_directories(sint_gui_window PRIVATE ${rmlui_SOURCE_DIR}/Backends)
