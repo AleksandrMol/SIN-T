@@ -84,9 +84,9 @@ class EditorScene final {
     void rebuild(std::optional<ModuleId> graph);
 
     /**
-     * Переносит значения модели на готовые элементы. heldBlock ведёт мышь: его положение уйдёт в модель, когда его отпустят
+     * Переносит значения модели на готовые элементы. heldModules ведёт мышь: их положение уйдёт в модель, когда их отпустят
      */
-    void refresh(const Rml::Element* heldBlock);
+    void refresh(const std::set<ModuleId>& heldModules);
 
     const std::vector<KnobView>& getKnobs() const;
     const std::vector<RouteView>& getRoutes() const;

@@ -417,6 +417,13 @@ void PluginWindow::openGraph(std::optional<uint32_t> generator) {
   }
 }
 
+void PluginWindow::setFocused(const std::set<uint32_t>& modules) {
+  if (this->implementation->editor) {
+    this->implementation->editor->setFocused({ modules.begin(), modules.end() });
+    this->implementation->isDirty = true;
+  }
+}
+
 void PluginWindow::zoomCanvas(int steps) {
   if (this->implementation->editor) {
     this->implementation->editor->zoomCanvas(steps);

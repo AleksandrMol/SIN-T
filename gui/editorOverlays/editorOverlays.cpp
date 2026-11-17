@@ -48,6 +48,10 @@ void EditorOverlays::hideMenu() {
   this->popup->SetClass("hidden", true);
 }
 
+bool EditorOverlays::isMenuOpen() const {
+  return !this->popup->IsClassSet("hidden");
+}
+
 void EditorOverlays::hideMenuOutside(Rml::Element* target) {
   if (!this->popup->IsClassSet("hidden") && !this->popup->Contains(target)) {
     this->hideMenu();

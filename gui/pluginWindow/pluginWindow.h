@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 
 class EditorBackend;
@@ -68,6 +69,11 @@ class PluginWindow {
      * Шаги масштаба холста вокруг его центра (D-119)
      */
     void zoomCanvas(int steps);
+
+    /**
+     * Фокус на модулях показанного графа (D-117)
+     */
+    void setFocused(const std::set<uint32_t>& modules);
 
   private:
     struct Implementation;

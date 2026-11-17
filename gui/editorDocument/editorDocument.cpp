@@ -115,6 +115,11 @@ const char* const EDITOR_DOCUMENT = R"RML(
   }
   #world { position: absolute; left: 0; top: 0; width: 1dp; height: 1dp; }
   #wires { z-index: 5; }
+  /* Рамка выделения по холсту, как на рабочем столе: размеры экранные, поэтому в dp */
+  #marquee {
+    position: absolute; z-index: 15; pointer-events: none;
+    border: 1dp #6fa8ec; background-color: #3d8de81c;
+  }
   #draft { z-index: 20; }
 
   .block {
@@ -131,6 +136,10 @@ const char* const EDITOR_DOCUMENT = R"RML(
   .block:hover { box-shadow: #3d8de870 0rem 0rem 0rem 1rem, #000000c0 0rem 5rem 12rem; }
   .block.stub { box-shadow: #c0485c 0rem 0rem 0rem 1rem, #000000b0 0rem 4rem 10rem; }
   .block.small { width: 134rem; }
+  /* Фокус (D-121): тонкая рамка в цвет акцента и мягкое свечение, при наведении тоже */
+  .block.focused, .block.focused:hover {
+    box-shadow: #6fa8ec 0rem 0rem 0rem 1rem, #3d8de860 0rem 0rem 12rem 3rem, #000000b0 0rem 4rem 10rem;
+  }
 
   .block-header {
     display: flex; flex-direction: row; align-items: center;
@@ -418,6 +427,7 @@ R"RML(
       <div id="canvas-shade"></div>
       <div id="world" data-canvas=""></div>
       <wire-layer id="wires"></wire-layer>
+      <div id="marquee" class="hidden"></div>
       <div id="wire-remove" class="hidden" data-action="remove-wire">×</div>
     </div>
   </div>

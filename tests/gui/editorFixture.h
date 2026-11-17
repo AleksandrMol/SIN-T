@@ -247,13 +247,13 @@ struct EditorFixture {
     this->frame();
   }
 
-  void press(int button = 0) {
-    this->context->ProcessMouseButtonDown(button, 0);
+  void press(int button = 0, int modifiers = 0) {
+    this->context->ProcessMouseButtonDown(button, modifiers);
     this->frame();
   }
 
-  void release(int button = 0) {
-    this->context->ProcessMouseButtonUp(button, 0);
+  void release(int button = 0, int modifiers = 0) {
+    this->context->ProcessMouseButtonUp(button, modifiers);
     this->frame();
   }
 
@@ -279,10 +279,21 @@ struct EditorFixture {
 
   void dragTo(Rml::Vector2f from, Rml::Vector2f to, int modifiers = 0) {
     this->moveMouse(from);
-    this->press();
+    this->press(0, modifiers);
     this->moveMouse(from + (to - from) * 0.5f, modifiers);
     this->moveMouse(to, modifiers);
-    this->release();
+    this->release(0, modifiers);
+  }
+
+  /**
+   * Сдвиг холста средней кнопкой: ЛКМ по пустому холсту тянет рамку выделения (D-117)
+   */
+  void panCanvas(Rml::Vector2f from, Rml::Vector2f to) {
+    this->moveMouse(from);
+    this->press(MIDDLE_BUTTON);
+    this->moveMouse(from + (to - from) * 0.5f);
+    this->moveMouse(to);
+    this->release(MIDDLE_BUTTON);
   }
 
   void drag(Rml::Element* from, Rml::Element* to) {

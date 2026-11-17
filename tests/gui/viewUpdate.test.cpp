@@ -43,6 +43,9 @@ namespace {
     Rml::StringUtilities::ExpandString(classes, element->GetClassNames(), ' ');
     std::ranges::sort(classes);
 
+    // Фокус — состояние вида, как прокрутка (D-117): второй редактор, построенный с нуля, его не знает
+    std::erase(classes, "focused");
+
     for (const auto& [name, value] : element->GetAttributes()) {
       if (name != "class") {
         attributes[name] = value.Get<Rml::String>();
