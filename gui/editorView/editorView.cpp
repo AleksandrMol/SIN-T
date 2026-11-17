@@ -62,6 +62,9 @@ EditorView::EditorView(Rml::ElementDocument* document, EditorBackend& backend, s
 }
 
 EditorView::~EditorView() {
+  // Окно закрыли посреди перетаскивания: незакрытый шаг заблокировал бы отмену
+  this->closeAction();
+
   for (const Rml::EventId id : LISTENED_EVENTS) {
     this->document->RemoveEventListener(id, this);
   }
@@ -171,6 +174,7 @@ void EditorView::rebuild() {
 
     this->drag = {};
     this->draft->clearDraft();
+    this->closeAction();
   }
 
   this->scene.rebuild(this->graph);
@@ -570,6 +574,7 @@ void EditorView::handleDragStart(Rml::Event& event) {
     this->startBlockDrag(mouse);
   } else if (kind == "knob") {
     if (const KnobView* view = this->scene.findKnob(element)) {
+      this->openAction();
       this->drag.kind = DRAG_KIND::KNOB;
       this->drag.knob = { view->module, view->parameter->key };
       this->drag.value = view->knob->getValue();
@@ -579,6 +584,7 @@ void EditorView::handleDragStart(Rml::Event& event) {
     this->startWireDrag(element);
   } else if (kind == "depth") {
     if (const RouteView* view = this->scene.findRoute(element)) {
+      this->openAction();
       this->drag.kind = DRAG_KIND::DEPTH;
       this->drag.route = view->key;
       this->setDepthFromMouse(mouse.x);
@@ -590,6 +596,8 @@ void EditorView::handleDragStart(Rml::Event& event) {
  * Берёт за мышью все выделенные блоки показанного графа: нажатие уже поставило фокус на этот блок
  */
 void EditorView::startBlockDrag(Rml::Vector2f mouse) {
+  // Запись авторасстановки и перенос всех блоков — один шаг
+  this->openAction();
   this->freezeLayout();
   this->drag.kind = DRAG_KIND::BLOCK;
 
@@ -720,6 +728,21 @@ void EditorView::handleDragEnd() {
   }
 
   this->drag = {};
+  this->closeAction();
+}
+
+void EditorView::openAction() {
+  if (!this->isActionOpen) {
+    this->backend.beginAction();
+    this->isActionOpen = true;
+  }
+}
+
+void EditorView::closeAction() {
+  if (this->isActionOpen) {
+    this->isActionOpen = false;
+    this->backend.endAction();
+  }
 }
 
 void EditorView::handleScroll(Rml::Event& event) {
@@ -762,6 +785,14 @@ void EditorView::handleKey(Rml::Event& event) {
     this->removeSelectedWire();
   } else if (key == Rml::Input::KI_SPACE && !isPromptOpen) {
     this->isSpaceHeld = true;
+  } else if (event.GetParameter("ctrl_key", 0) != 0 && !isPromptOpen && (key == Rml::Input::KI_Z || key == Rml::Input::KI_Y)) {
+    // Ctrl+Z назад, Ctrl+Shift+Z и Ctrl+Y вперёд (D-122). Посреди перетаскивания шаг ещё не записан
+    const bool isRedo = key == Rml::Input::KI_Y || event.GetParameter("shift_key", 0) != 0;
+
+    if (!this->isActionOpen) {
+      this->overlays.hideMenu();
+      isRedo ? this->backend.redo() : this->backend.undo();
+    }
   } else if (event.GetParameter("ctrl_key", 0) != 0 && !isPromptOpen) {
     const bool isIn = key == Rml::Input::KI_OEM_PLUS || key == Rml::Input::KI_ADD;
     const bool isOut = key == Rml::Input::KI_OEM_MINUS || key == Rml::Input::KI_SUBTRACT;
@@ -951,8 +982,15 @@ void EditorView::setParameterOnce(ModuleId module, const std::string& parameter,
 }
 
 void EditorView::changeKnob(const KnobView& view, float delta, bool isFine) {
-  this->drag.value = std::clamp(this->drag.value + delta * (isFine ? FINE_FACTOR : 1.0f), 0.0f, 1.0f);
-  this->setKnobValue(view, this->drag.value);
+  const float position = std::clamp(this->drag.value + delta * (isFine ? FINE_FACTOR : 1.0f), 0.0f, 1.0f);
+
+  // Движение вбок или упор в край: пересчёт положения в реальные единицы дал бы чуть другое число и лишний шаг отмены
+  if (position == this->drag.value) {
+    return;
+  }
+
+  this->drag.value = position;
+  this->setKnobValue(view, position);
 }
 
 void EditorView::promptKnobValue(const KnobView& view) {
@@ -1036,16 +1074,19 @@ void EditorView::showModuleMenu(Rml::Vector2f position, ModulePosition place) {
 }
 
 void EditorView::addModule(const std::string& type, ModulePosition place) {
+  // Запись авторасстановки, модуль и его место — один шаг отмены
+  this->backend.beginAction();
   this->freezeLayout();
 
   const CommandResult result = this->backend.apply(AddModule{ type, this->graph });
 
-  if (!result) {
+  if (result) {
+    this->report(this->backend.apply(SetModulePosition{ **result, this->findFreePosition(place) }));
+  } else {
     this->report(result);
-    return;
   }
 
-  this->report(this->backend.apply(SetModulePosition{ **result, this->findFreePosition(place) }));
+  this->backend.endAction();
 }
 
 void EditorView::showPresetMenu() {

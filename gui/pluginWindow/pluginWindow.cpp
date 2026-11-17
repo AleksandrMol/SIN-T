@@ -15,6 +15,7 @@
 #include "../editorBackend/editorBackend.h"
 #include "../editorDocument/editorDocument.h"
 #include "../editorView/editorView.h"
+#include "../keyboardLayout/keyboardLayout.h"
 #include "../logoImage/logoImage.h"
 #include "../metalTextures/metalTextures.h"
 #include "../rmlRuntime/rmlRuntime.h"
@@ -47,7 +48,14 @@ namespace {
     return result;
   }
 
-  Rml::Input::KeyIdentifier toRmlKey(uint32_t key) {
+  Rml::Input::KeyIdentifier toRmlKey(uint32_t key, uint32_t keycode) {
+    // Не латинская буква: раскладка не английская, сочетание берётся по физической клавише
+    if (key > 0x7F) {
+      if (const std::optional<char> letter = findLatinLetter(keycode)) {
+        key = (uint32_t)*letter;
+      }
+    }
+
     switch (key) {
       case PUGL_KEY_BACKSPACE:
         return Rml::Input::KI_BACK;
@@ -77,6 +85,11 @@ namespace {
       case PUGL_KEY_END:
         return Rml::Input::KI_END;
       default:
+        // pugl отдаёт букву без Shift, строчную: у RmlUi буквы идут подряд от KI_A
+        if (key >= 'a' && key <= 'z') {
+          return (Rml::Input::KeyIdentifier)(Rml::Input::KI_A + (key - 'a'));
+        }
+
         return Rml::Input::KI_UNKNOWN;
     }
   }
@@ -279,10 +292,10 @@ struct PluginWindow::Implementation {
         }
         break;
       case PUGL_KEY_PRESS:
-        this->context->ProcessKeyDown(toRmlKey(event->key.key), toRmlModifiers(event->key.state));
+        this->context->ProcessKeyDown(toRmlKey(event->key.key, event->key.keycode), toRmlModifiers(event->key.state));
         break;
       case PUGL_KEY_RELEASE:
-        this->context->ProcessKeyUp(toRmlKey(event->key.key), toRmlModifiers(event->key.state));
+        this->context->ProcessKeyUp(toRmlKey(event->key.key, event->key.keycode), toRmlModifiers(event->key.state));
         break;
       case PUGL_TEXT:
         // Управляющие символы уже пришли как нажатие клавиши

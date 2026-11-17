@@ -162,6 +162,7 @@ class EditorView final : public Rml::EventListener {
     std::set<ModuleId> focused;
     bool isSelectGesture = false; // Shift+ЛКМ только выделяет: ручки, кнопки и перенос не срабатывают (D-117)
     std::optional<ModuleId> soleOnRelease; // Нажатие на модуль из группы: без движения в фокусе останется только он
+    bool isActionOpen = false; // Перетаскивание идёт одним шагом отмены (D-122)
 
     float getScale() const;
     Rml::Vector2f readMouse(const Rml::Event& event) const;
@@ -193,6 +194,8 @@ class EditorView final : public Rml::EventListener {
      */
     std::optional<ModuleId> findBlockModule(Rml::Element* element) const;
     void startBlockDrag(Rml::Vector2f mouse);
+    void openAction();
+    void closeAction();
     void updateMarquee(Rml::Vector2f mouse);
     void handleMouseMove(Rml::Event& event);
     void handleMouseUp(Rml::Event& event);
