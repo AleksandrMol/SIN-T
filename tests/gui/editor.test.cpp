@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -184,7 +185,7 @@ TEST_CASE_FIXTURE(EditorFixture, "Значение идёт на всю шкал
   CHECK(this->value(filter, "cutoff") < 1000.0f);
 }
 
-TEST_CASE_FIXTURE(EditorFixture, "Shift даёт тонкую настройку") {
+TEST_CASE_FIXTURE(EditorFixture, "Ctrl даёт тонкую настройку, Shift нет: он занят выделением (D-121)") {
   this->openGenerator();
 
   const ModuleId filter = this->findModule("filter");
@@ -194,12 +195,20 @@ TEST_CASE_FIXTURE(EditorFixture, "Shift даёт тонкую настройку
 
   this->moveMouse(start);
   this->press();
-  this->moveMouse(start + Rml::Vector2f(0.0f, -44.0f), Rml::Input::KM_SHIFT);
+  this->moveMouse(start + Rml::Vector2f(0.0f, -44.0f), Rml::Input::KM_CTRL);
   this->release();
 
   const float fine = toNormalized(parameter, this->value(filter, "cutoff")) - before;
 
   CHECK(fine == doctest::Approx(0.02f).epsilon(0.05));
+
+  // Shift, нажатый уже во время движения, скорость не меняет
+  this->moveMouse(start);
+  this->press();
+  this->moveMouse(start + Rml::Vector2f(0.0f, -44.0f), Rml::Input::KM_SHIFT);
+  this->release();
+
+  CHECK(toNormalized(parameter, this->value(filter, "cutoff")) - before - fine == doctest::Approx(0.2f).epsilon(0.05));
 }
 
 TEST_CASE_FIXTURE(EditorFixture, "Ступенчатая ручка не теряет мелкие движения и выдаёт только целые значения") {
@@ -589,6 +598,202 @@ TEST_CASE_FIXTURE(EditorFixture, "Провода идут к растянуты�
   CHECK(wires->getMesh() == wires->buildMesh());
 }
 
+TEST_CASE_FIXTURE(EditorFixture, "Клик по модулю ставит фокус, другой модуль его забирает, пустой холст и Esc снимают (D-117)") {
+  this->openGenerator();
+
+  const ModuleId oscillator = this->findModule("oscillator");
+  const ModuleId filter = this->findModule("filter");
+  const auto focused = [&] {
+    return this->view->getFocused();
+  };
+
+  CHECK(focused().empty());
+
+  this->click(this->block(oscillator)->QuerySelector(".block-title"));
+  CHECK(focused() == std::set<ModuleId>{ oscillator });
+  CHECK(this->block(oscillator)->IsClassSet("focused"));
+
+  // Работа с ручкой тоже ставит фокус на её модуль
+  const Rml::Vector2f knob = this->center(this->knob(filter, "cutoff"));
+  const float cutoff = this->value(filter, "cutoff");
+
+  this->dragTo(knob, knob + Rml::Vector2f(0.0f, -20.0f));
+  CHECK(this->value(filter, "cutoff") > cutoff);
+  CHECK(focused() == std::set<ModuleId>{ filter });
+  CHECK_FALSE(this->block(oscillator)->IsClassSet("focused"));
+  CHECK(this->block(filter)->IsClassSet("focused"));
+
+  this->click(this->get("#canvas"));
+  CHECK(focused().empty());
+  CHECK_FALSE(this->block(filter)->IsClassSet("focused"));
+
+  this->click(this->block(filter)->QuerySelector(".block-title"));
+  this->context->ProcessKeyDown(Rml::Input::KI_ESCAPE, 0);
+  this->frame();
+  CHECK(focused().empty());
+
+  // Клик по панели макросов фокус не трогает
+  this->click(this->block(filter)->QuerySelector(".block-title"));
+  this->click(this->get(".panel-title"));
+  CHECK(focused() == std::set<ModuleId>{ filter });
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Esc сначала закрывает меню, потом снимает фокус") {
+  const ModuleId output = this->model().getOutputId();
+
+  this->click(this->block(output)->QuerySelector(".block-title"));
+  this->click(this->get("[data-action=\"add-module\"]"));
+  REQUIRE_FALSE(this->get("#popup")->IsClassSet("hidden"));
+  this->click(this->block(output)->QuerySelector(".block-title"));
+  this->click(this->get("[data-action=\"add-module\"]"));
+
+  this->context->ProcessKeyDown(Rml::Input::KI_ESCAPE, 0);
+  this->frame();
+  CHECK(this->get("#popup")->IsClassSet("hidden"));
+  CHECK(this->view->getFocused() == std::set<ModuleId>{ output });
+
+  this->context->ProcessKeyDown(Rml::Input::KI_ESCAPE, 0);
+  this->frame();
+  CHECK(this->view->getFocused().empty());
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Shift+ЛКМ переключает фокус и не трогает ручки, кнопки и положение (D-117)") {
+  this->openGenerator();
+
+  const ModuleId oscillator = this->findModule("oscillator");
+  const ModuleId filter = this->findModule("filter");
+  const float cutoff = this->value(filter, "cutoff");
+  Rml::Element* toggle = this->block(filter)->QuerySelector("[data-action=\"toggle\"]");
+  const int shift = Rml::Input::KM_SHIFT;
+
+  this->click(this->block(oscillator)->QuerySelector(".block-title"));
+
+  // Shift+клик по кнопке включения добавляет модуль, но не выключает его
+  this->moveMouse(this->center(toggle));
+  this->press(0, shift);
+  this->release(0, shift);
+  CHECK(this->view->getFocused() == std::set<ModuleId>{ oscillator, filter });
+  CHECK(this->model().findModule(filter)->enabled);
+
+  // Shift+перетаскивание ручки и блока ничего не двигает, а переключает фокус
+  const Rml::Vector2f knob = this->center(this->knob(filter, "cutoff"));
+
+  this->context->ProcessMouseMove(1, 1, 0);
+  this->dragTo(knob, knob + Rml::Vector2f(0.0f, -40.0f), shift);
+  CHECK(this->value(filter, "cutoff") == cutoff);
+  CHECK(this->view->getFocused() == std::set<ModuleId>{ oscillator });
+
+  const Rml::Vector2f title = this->center(this->block(oscillator)->QuerySelector(".block-title"));
+
+  this->context->ProcessMouseMove(1, 1, 0);
+  this->dragTo(title, title + Rml::Vector2f(30.0f, 30.0f), shift);
+  CHECK_FALSE(this->model().findModule(oscillator)->position.has_value());
+  CHECK(this->view->getFocused().empty());
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Рамка выделяет задетые блоки, Shift+рамка добавляет, холст при этом не едет (D-121)") {
+  this->openGenerator();
+
+  const ModuleId oscillator = this->findModule("oscillator");
+  const ModuleId filter = this->findModule("filter");
+  const ModuleId amp = this->findModule("amp");
+  Rml::Element* canvas = this->get("#canvas");
+  Rml::Element* marquee = this->get("#marquee");
+  const Rml::Vector2f before = this->offset(this->block(filter));
+
+  // От пустого места под фильтром вверх: рамка задевает только фильтр
+  const Rml::Vector2f filterBox = this->offset(this->block(filter));
+  const Rml::Vector2f below(filterBox.x + 20.0f, this->offset(canvas).y + this->size(canvas).y - 10.0f);
+
+  this->moveMouse(below);
+  this->press();
+  this->moveMouse(below + Rml::Vector2f(10.0f, -20.0f));
+  this->moveMouse(Rml::Vector2f(filterBox.x + 40.0f, filterBox.y + 20.0f));
+  CHECK_FALSE(marquee->IsClassSet("hidden"));
+  CHECK(this->view->getFocused() == std::set<ModuleId>{ filter });
+  this->release();
+
+  CHECK(marquee->IsClassSet("hidden"));
+  CHECK(this->offset(this->block(filter)).x == doctest::Approx(before.x));
+  CHECK(this->offset(this->block(filter)).y == doctest::Approx(before.y));
+
+  // Shift+рамка через усилитель добавляет его к фильтру
+  const Rml::Vector2f ampBox = this->offset(this->block(amp));
+  const Rml::Vector2f ampBelow(ampBox.x + 20.0f, below.y);
+
+  this->dragTo(ampBelow, Rml::Vector2f(ampBox.x + 40.0f, ampBox.y + 20.0f), Rml::Input::KM_SHIFT);
+  CHECK(this->view->getFocused() == std::set<ModuleId>{ filter, amp });
+
+  // Без Shift новая рамка начинает выделение заново
+  this->dragTo(ampBelow, Rml::Vector2f(ampBox.x + 40.0f, ampBox.y + 20.0f));
+  CHECK(this->view->getFocused() == std::set<ModuleId>{ amp });
+  CHECK_FALSE(this->view->getFocused().contains(oscillator));
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Выделенные блоки переносятся вместе, клик без движения оставляет один (D-121)") {
+  this->openGenerator();
+
+  const ModuleId oscillator = this->findModule("oscillator");
+  const ModuleId filter = this->findModule("filter");
+  const ModuleId amp = this->findModule("amp");
+  const Rml::Vector2f filterTitle = this->center(this->block(filter)->QuerySelector(".block-title"));
+
+  this->click(this->block(oscillator)->QuerySelector(".block-title"));
+  this->moveMouse(filterTitle);
+  this->press(0, Rml::Input::KM_SHIFT);
+  this->release(0, Rml::Input::KM_SHIFT);
+  this->context->ProcessMouseMove(1, 1, 0);
+  REQUIRE(this->view->getFocused() == std::set<ModuleId>{ oscillator, filter });
+
+  const Rml::Vector2f oscillatorBefore = this->offset(this->block(oscillator));
+  const Rml::Vector2f filterBefore = this->offset(this->block(filter));
+  const Rml::Vector2f ampBefore = this->offset(this->block(amp));
+
+  this->dragTo(filterTitle, filterTitle + Rml::Vector2f(30.0f, 50.0f));
+
+  CHECK(this->view->getFocused() == std::set<ModuleId>{ oscillator, filter });
+  CHECK(this->offset(this->block(oscillator)).x == doctest::Approx(oscillatorBefore.x + 30.0f));
+  CHECK(this->offset(this->block(oscillator)).y == doctest::Approx(oscillatorBefore.y + 50.0f));
+  CHECK(this->offset(this->block(filter)).x == doctest::Approx(filterBefore.x + 30.0f));
+  CHECK(this->offset(this->block(amp)).x == doctest::Approx(ampBefore.x));
+
+  // Положения в модели у обоих, а после кадра блоки не прыгают обратно
+  const ModulePosition oscillatorPosition = *this->model().findModule(oscillator)->position;
+  const ModulePosition filterPosition = *this->model().findModule(filter)->position;
+
+  this->frame();
+  CHECK(this->offset(this->block(oscillator)).x == doctest::Approx(oscillatorBefore.x + 30.0f));
+  CHECK(filterPosition.x - oscillatorPosition.x == doctest::Approx(filterBefore.x - oscillatorBefore.x));
+
+  this->click(this->block(filter)->QuerySelector(".block-title"));
+  CHECK(this->view->getFocused() == std::set<ModuleId>{ filter });
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Фокус переживает перестройку, удалённый модуль из него выпадает, смена графа его снимает") {
+  this->openGenerator();
+
+  const ModuleId oscillator = this->findModule("oscillator");
+  const ModuleId filter = this->findModule("filter");
+
+  this->click(this->block(oscillator)->QuerySelector(".block-title"));
+  this->moveMouse(this->center(this->block(filter)->QuerySelector(".block-title")));
+  this->press(0, Rml::Input::KM_SHIFT);
+  this->release(0, Rml::Input::KM_SHIFT);
+  REQUIRE(this->view->getFocused().size() == 2);
+
+  // Выключение меняет структуру: блоки строятся заново, а рамка фокуса остаётся
+  this->apply(SetModuleEnabled{ oscillator, false });
+  CHECK(this->view->getFocused() == std::set<ModuleId>{ oscillator, filter });
+  CHECK(this->block(oscillator)->IsClassSet("focused"));
+
+  this->apply(RemoveModule{ filter });
+  CHECK(this->view->getFocused() == std::set<ModuleId>{ oscillator });
+
+  this->view->openGraph(std::nullopt);
+  this->frame();
+  CHECK(this->view->getFocused().empty());
+}
+
 TEST_CASE_FIXTURE(EditorFixture, "Любое нажатие мыши в окне забирает клавиатуру у DAW (D-116)") {
   const int before = this->keyboardRequests;
 
@@ -790,7 +995,7 @@ TEST_CASE_FIXTURE(EditorFixture, "Сдвиг холста не меняет мо
   const int marks = this->dirtyMarks;
   const Rml::Vector2f before = this->block(output)->GetAbsoluteOffset(Rml::BoxArea::Border);
 
-  this->dragTo(free, free + Rml::Vector2f(-40.0f, 30.0f));
+  this->panCanvas(free, free + Rml::Vector2f(-40.0f, 30.0f));
 
   CHECK(this->dirtyMarks == marks);
   CHECK_FALSE(this->model().findModule(output)->position.has_value());

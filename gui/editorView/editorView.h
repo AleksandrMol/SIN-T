@@ -6,8 +6,10 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "../../engine/modelTypes/modelTypes.h"
 #include "../editorBackend/editorBackend.h"
@@ -51,6 +53,16 @@ class EditorView final : public Rml::EventListener {
     const EditorScene& getScene() const;
 
     /**
+     * Модули в фокусе (D-117): к ним применяются действия. Состояние вида, в модель не попадает
+     */
+    const std::set<ModuleId>& getFocused() const;
+
+    /**
+     * Ставит фокус на модули показанного графа, остальные отбрасываются
+     */
+    void setFocused(std::set<ModuleId> modules);
+
+    /**
      * Масштаб показанного графа (D-119)
      */
     float getZoom() const;
@@ -68,7 +80,7 @@ class EditorView final : public Rml::EventListener {
   private:
     enum class DRAG_KIND {
       NONE,
-      CANVAS,
+      MARQUEE,
       BLOCK,
       KNOB,
       WIRE,
@@ -85,11 +97,22 @@ class EditorView final : public Rml::EventListener {
       bool isInput = false;
     };
 
+    /**
+     * Блок, который переносится вместе с остальными выделенными
+     */
+    struct HeldBlock {
+      ModuleId module = 0;
+      Rml::Element* element = nullptr;
+      Rml::Vector2f start{}; // в координатах схемы
+    };
+
     struct Drag {
       DRAG_KIND kind = DRAG_KIND::NONE;
       Rml::Element* element = nullptr;
-      Rml::Vector2f grabOffset{};
+      Rml::Vector2f start{}; // начало в координатах экрана: от него рамка, а у блоков сдвиг
       Rml::Vector2f lastMouse{};
+      std::vector<HeldBlock> blocks;
+      std::set<ModuleId> marqueeBase; // Shift+рамка добавляет к тому, что было выделено
       float value = 0.0f; // Положение ручки: копится, чтобы тонкая настройка и ступени не терялись
       ModTarget knob{}; // Ссылки по ключу, а не номер в списке: номера меняются вместе со схемой
       RouteKey route{};
@@ -106,6 +129,7 @@ class EditorView final : public Rml::EventListener {
     Rml::Element* world;
     Rml::Element* presetButton;
     Rml::Element* wireRemove;
+    Rml::Element* marquee;
     WireLayer* wires;
     WireLayer* draft;
 
@@ -135,6 +159,10 @@ class EditorView final : public Rml::EventListener {
     std::optional<Pan> pan;
     bool isPanGesture = false; // Нажатие ушло в сдвиг: клик по кнопке под мышью не срабатывает
 
+    std::set<ModuleId> focused;
+    bool isSelectGesture = false; // Shift+ЛКМ только выделяет: ручки, кнопки и перенос не срабатывают (D-117)
+    std::optional<ModuleId> soleOnRelease; // Нажатие на модуль из группы: без движения в фокусе останется только он
+
     float getScale() const;
     Rml::Vector2f readMouse(const Rml::Event& event) const;
 
@@ -158,6 +186,14 @@ class EditorView final : public Rml::EventListener {
     ModulePosition findFreePosition(ModulePosition start) const;
 
     void handleMouseDown(Rml::Event& event);
+    void focusOnPress(Rml::Element* target, bool isShift);
+
+    /**
+     * Модуль, блоку которого принадлежит элемент
+     */
+    std::optional<ModuleId> findBlockModule(Rml::Element* element) const;
+    void startBlockDrag(Rml::Vector2f mouse);
+    void updateMarquee(Rml::Vector2f mouse);
     void handleMouseMove(Rml::Event& event);
     void handleMouseUp(Rml::Event& event);
     void handleClick(Rml::Event& event);

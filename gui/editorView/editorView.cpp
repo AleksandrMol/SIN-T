@@ -48,6 +48,7 @@ EditorView::EditorView(Rml::ElementDocument* document, EditorBackend& backend, s
   this->world = document->GetElementById("world");
   this->presetButton = document->GetElementById("preset-button");
   this->wireRemove = document->GetElementById("wire-remove");
+  this->marquee = document->GetElementById("marquee");
   this->wires = dynamic_cast<WireLayer*>(document->GetElementById("wires"));
   this->draft = dynamic_cast<WireLayer*>(document->GetElementById("draft"));
 
@@ -78,6 +79,11 @@ void EditorView::openGraph(std::optional<ModuleId> graph) {
   this->seenStructure.clear();
   this->seenRevision = UINT64_MAX;
   this->selectedWire.reset();
+  this->focused.clear();
+}
+
+const std::set<ModuleId>& EditorView::getFocused() const {
+  return this->focused;
 }
 
 std::string EditorView::getMessage() const {
@@ -145,14 +151,20 @@ bool EditorView::update() {
     this->rebuild();
   }
 
-  this->scene.refresh(this->drag.kind == DRAG_KIND::BLOCK ? this->drag.element : nullptr);
+  std::set<ModuleId> held;
+
+  for (const HeldBlock& block : this->drag.blocks) {
+    held.insert(block.module);
+  }
+
+  this->scene.refresh(held);
 
   return true;
 }
 
 void EditorView::rebuild() {
   // Перестройка уничтожает элементы: начатое действие продолжать не с чем
-  if (this->drag.kind != DRAG_KIND::NONE && this->drag.kind != DRAG_KIND::CANVAS) {
+  if (this->drag.kind != DRAG_KIND::NONE && this->drag.kind != DRAG_KIND::MARQUEE) {
     if (this->drag.kind == DRAG_KIND::KNOB) {
       this->backend.endGesture(this->drag.knob.module, this->drag.knob.parameter);
     }
@@ -164,6 +176,9 @@ void EditorView::rebuild() {
   this->scene.rebuild(this->graph);
   this->restoreSelectedWire();
   this->setWorldOffset();
+
+  // Блоки построены заново: фокус переносится на новые, исчезнувшие модули из него выпадают
+  this->setFocused(std::move(this->focused));
 }
 
 void EditorView::setWorldOffset() {
@@ -325,6 +340,10 @@ void EditorView::handleMouseDown(Rml::Event& event) {
 
   const bool isCanvas = target == this->canvas || target == this->world;
 
+  if (button == LEFT_BUTTON) {
+    this->focusOnPress(target, event.GetParameter("shift_key", 0) != 0);
+  }
+
   if (button == LEFT_BUTTON && isCanvas) {
     const auto wire = this->wires->findWire(mouse, WIRE_TOLERANCE * this->getScale());
 
@@ -363,9 +382,79 @@ void EditorView::handleMouseMove(Rml::Event& event) {
 }
 
 void EditorView::handleMouseUp(Rml::Event& event) {
-  if (this->pan && event.GetParameter("button", 0) == this->pan->button) {
+  const int button = event.GetParameter("button", 0);
+
+  if (this->pan && button == this->pan->button) {
     this->pan.reset();
   }
+
+  // Нажали на модуль из группы и отпустили без движения: это выбор одного модуля
+  if (button == LEFT_BUTTON && this->soleOnRelease) {
+    this->setFocused({ *std::exchange(this->soleOnRelease, std::nullopt) });
+  }
+}
+
+/**
+ * Фокус по ЛКМ (D-117, D-121): Shift переключает модуль и больше ничего не делает,
+ * пустой холст снимает фокус, а модуль из группы её сохраняет, чтобы группу можно было перенести
+ */
+void EditorView::focusOnPress(Rml::Element* target, bool isShift) {
+  this->isSelectGesture = false;
+  this->soleOnRelease.reset();
+
+  if (!this->canvas->Contains(target)) {
+    return;
+  }
+
+  const std::optional<ModuleId> module = this->findBlockModule(target);
+
+  if (!module) {
+    if (!isShift) {
+      this->setFocused({});
+    }
+
+    return;
+  }
+
+  std::set<ModuleId> modules = this->focused;
+
+  if (isShift) {
+    this->isSelectGesture = true;
+
+    if (!modules.erase(*module)) {
+      modules.insert(*module);
+    }
+
+    this->setFocused(std::move(modules));
+  } else if (!modules.contains(*module)) {
+    this->setFocused({ *module });
+  } else if (modules.size() > 1) {
+    this->soleOnRelease = *module;
+  }
+}
+
+void EditorView::setFocused(std::set<ModuleId> modules) {
+  const auto& blocks = this->scene.getBlocks();
+
+  std::erase_if(modules, [&blocks](ModuleId module) {
+    return !blocks.contains(module);
+  });
+
+  for (const auto& [id, block] : blocks) {
+    block->SetClass("focused", modules.contains(id));
+  }
+
+  this->focused = std::move(modules);
+}
+
+std::optional<ModuleId> EditorView::findBlockModule(Rml::Element* element) const {
+  for (Rml::Element* current = element; current && current != this->world; current = current->GetParentNode()) {
+    if (current->IsClassSet("block")) {
+      return readModule(current);
+    }
+  }
+
+  return std::nullopt;
 }
 
 void EditorView::panBy(Rml::Vector2f delta) {
@@ -374,7 +463,7 @@ void EditorView::panBy(Rml::Vector2f delta) {
 }
 
 void EditorView::handleClick(Rml::Event& event) {
-  if (this->isPanGesture) {
+  if (this->isPanGesture || this->isSelectGesture) {
     return;
   }
 
@@ -384,7 +473,7 @@ void EditorView::handleClick(Rml::Event& event) {
 }
 
 void EditorView::handleDoubleClick(Rml::Event& event) {
-  if (this->isPanGesture) {
+  if (this->isPanGesture || this->isSelectGesture) {
     return;
   }
 
@@ -460,22 +549,25 @@ void EditorView::handleDragStart(Rml::Event& event) {
   const Rml::Vector2f mouse = this->readMouse(event);
 
   this->drag = {};
+  this->soleOnRelease.reset();
 
-  // Space+ЛКМ: перетаскивание RmlUi всё равно начнётся, но двигает холст сдвиг, а не блок или ручку
-  if (this->pan) {
+  // Space+ЛКМ и Shift+ЛКМ: перетаскивание RmlUi всё равно начнётся, но блок и ручка не двигаются
+  if (this->pan || this->isSelectGesture) {
     return;
   }
 
   this->drag.element = element;
+  this->drag.start = mouse;
   this->drag.lastMouse = mouse;
   this->selectWire(std::nullopt);
 
   if (kind == "canvas") {
-    this->drag.kind = DRAG_KIND::CANVAS;
+    this->drag.kind = DRAG_KIND::MARQUEE;
+    this->drag.marqueeBase = this->focused;
+    this->updateMarquee(mouse);
+    this->marquee->SetClass("hidden", false);
   } else if (kind == "block") {
-    this->freezeLayout();
-    this->drag.kind = DRAG_KIND::BLOCK;
-    this->drag.grabOffset = mouse - element->GetAbsoluteOffset(Rml::BoxArea::Border);
+    this->startBlockDrag(mouse);
   } else if (kind == "knob") {
     if (const KnobView* view = this->scene.findKnob(element)) {
       this->drag.kind = DRAG_KIND::KNOB;
@@ -494,6 +586,56 @@ void EditorView::handleDragStart(Rml::Event& event) {
   }
 }
 
+/**
+ * Берёт за мышью все выделенные блоки показанного графа: нажатие уже поставило фокус на этот блок
+ */
+void EditorView::startBlockDrag(Rml::Vector2f mouse) {
+  this->freezeLayout();
+  this->drag.kind = DRAG_KIND::BLOCK;
+
+  const auto& blocks = this->scene.getBlocks();
+  const ModuleId grabbed = readModule(this->drag.element);
+
+  if (!this->focused.contains(grabbed)) {
+    this->setFocused({ grabbed });
+  }
+
+  for (const ModuleId module : this->focused) {
+    if (const auto found = blocks.find(module); found != blocks.end()) {
+      this->drag.blocks.push_back({ module, found->second, this->toWorld(found->second->GetAbsoluteOffset(Rml::BoxArea::Border)) });
+    }
+  }
+
+  this->drag.start = mouse;
+}
+
+/**
+ * Рамка от точки нажатия до мыши: фокус у всех блоков, которых она касается, как на рабочем столе
+ */
+void EditorView::updateMarquee(Rml::Vector2f mouse) {
+  const Rml::Vector2f from(std::min(this->drag.start.x, mouse.x), std::min(this->drag.start.y, mouse.y));
+  const Rml::Vector2f to(std::max(this->drag.start.x, mouse.x), std::max(this->drag.start.y, mouse.y));
+  const Rml::Vector2f corner = (from - this->canvas->GetAbsoluteOffset(Rml::BoxArea::Padding)) / this->getScale();
+  const Rml::Vector2f size = (to - from) / this->getScale();
+  std::set<ModuleId> modules = this->drag.marqueeBase;
+
+  this->marquee->SetProperty(Rml::PropertyId::Left, makeLength(corner.x));
+  this->marquee->SetProperty(Rml::PropertyId::Top, makeLength(corner.y));
+  this->marquee->SetProperty(Rml::PropertyId::Width, makeLength(size.x));
+  this->marquee->SetProperty(Rml::PropertyId::Height, makeLength(size.y));
+
+  for (const auto& [id, block] : this->scene.getBlocks()) {
+    const Rml::Vector2f start = block->GetAbsoluteOffset(Rml::BoxArea::Border);
+    const Rml::Vector2f end = start + block->GetBox().GetSize(Rml::BoxArea::Border);
+
+    if (start.x <= to.x && end.x >= from.x && start.y <= to.y && end.y >= from.y) {
+      modules.insert(id);
+    }
+  }
+
+  this->setFocused(std::move(modules));
+}
+
 void EditorView::handleDrag(Rml::Event& event) {
   const Rml::Vector2f mouse = this->readMouse(event);
   const Rml::Vector2f delta = mouse - this->drag.lastMouse;
@@ -502,20 +644,24 @@ void EditorView::handleDrag(Rml::Event& event) {
   this->drag.lastMouse = mouse;
 
   switch (this->drag.kind) {
-    case DRAG_KIND::CANVAS:
-      this->panBy(delta / scale);
+    case DRAG_KIND::MARQUEE:
+      this->updateMarquee(mouse);
       break;
 
     case DRAG_KIND::BLOCK: {
-      const Rml::Vector2f offset = this->toWorld(mouse - this->drag.grabOffset);
+      const Rml::Vector2f shift = this->toWorld(mouse) - this->toWorld(this->drag.start);
 
-      this->scene.setBlockPosition(this->drag.element, { offset.x, offset.y });
+      for (const HeldBlock& block : this->drag.blocks) {
+        this->scene.setBlockPosition(block.element, { block.start.x + shift.x, block.start.y + shift.y });
+      }
+
       break;
     }
 
+    // Shift занят выделением, поэтому тонкая настройка на Ctrl (D-121)
     case DRAG_KIND::KNOB:
       if (const KnobView* view = this->scene.findKnob(this->drag.knob)) {
-        this->changeKnob(*view, -delta.y / scale / KNOB_DRAG_RANGE, event.GetParameter("shift_key", 0) != 0);
+        this->changeKnob(*view, -delta.y / scale / KNOB_DRAG_RANGE, event.GetParameter("ctrl_key", 0) != 0);
       }
 
       break;
@@ -542,11 +688,23 @@ void EditorView::handleDrop(Rml::Event& event) {
 void EditorView::handleDragEnd() {
   switch (this->drag.kind) {
     case DRAG_KIND::BLOCK: {
-      const Rml::Vector2f offset = this->toWorld(this->drag.element->GetAbsoluteOffset(Rml::BoxArea::Border));
+      // Блоки отпускаются по очереди: каждый — своя команда, модель меняется после всех
+      const std::vector<HeldBlock> blocks = std::move(this->drag.blocks);
 
-      this->report(this->backend.apply(SetModulePosition{ readModule(this->drag.element), { offset.x, offset.y } }));
+      this->drag.blocks.clear();
+
+      for (const HeldBlock& block : blocks) {
+        const Rml::Vector2f offset = this->toWorld(block.element->GetAbsoluteOffset(Rml::BoxArea::Border));
+
+        this->report(this->backend.apply(SetModulePosition{ block.module, { offset.x, offset.y } }));
+      }
+
       break;
     }
+
+    case DRAG_KIND::MARQUEE:
+      this->marquee->SetClass("hidden", true);
+      break;
 
     case DRAG_KIND::KNOB:
       this->backend.endGesture(this->drag.knob.module, this->drag.knob.parameter);
@@ -590,8 +748,14 @@ void EditorView::handleKey(Rml::Event& event) {
   const bool isPromptOpen = this->overlays.isPromptOpen();
 
   if (key == Rml::Input::KI_ESCAPE) {
-    this->overlays.hideMenu();
-    this->overlays.hidePrompt();
+    // Сначала закрывается открытое, следующий Esc снимает фокус (D-117)
+    if (this->overlays.isMenuOpen() || isPromptOpen) {
+      this->overlays.hideMenu();
+      this->overlays.hidePrompt();
+    } else {
+      this->setFocused({});
+      this->selectWire(std::nullopt);
+    }
   } else if (key == Rml::Input::KI_RETURN && isPromptOpen) {
     this->overlays.acceptPrompt();
   } else if ((key == Rml::Input::KI_DELETE || key == Rml::Input::KI_BACK) && !isPromptOpen) {

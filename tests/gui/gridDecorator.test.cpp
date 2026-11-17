@@ -128,9 +128,9 @@ TEST_CASE_FIXTURE(EditorFixture, "Сетка холста закрывает в�
 
   const Rml::Vector2f free = canvas->GetAbsoluteOffset(Rml::BoxArea::Border) + Rml::Vector2f(900.0f, 400.0f);
 
-  this->dragTo(free, free + Rml::Vector2f(-40.0f, 30.0f));
+  this->panCanvas(free, free + Rml::Vector2f(-40.0f, 30.0f));
   checkGrid();
-  this->dragTo(free, free + Rml::Vector2f(-100.0f, 75.0f));
+  this->panCanvas(free, free + Rml::Vector2f(-100.0f, 75.0f));
   checkGrid();
 }
 

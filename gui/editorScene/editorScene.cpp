@@ -116,7 +116,7 @@ void EditorScene::rebuild(std::optional<ModuleId> graph) {
   this->buildWires();
 }
 
-void EditorScene::refresh(const Rml::Element* heldBlock) {
+void EditorScene::refresh(const std::set<ModuleId>& heldModules) {
   const SynthModel& model = this->backend.getModel();
   const std::string presetName = this->backend.getPresetName();
 
@@ -141,7 +141,7 @@ void EditorScene::refresh(const Rml::Element* heldBlock) {
   }
 
   for (const auto& [id, block] : this->blocks) {
-    if (block == heldBlock) {
+    if (heldModules.contains(id)) {
       continue;
     }
 

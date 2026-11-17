@@ -1,6 +1,7 @@
 // Открывает окно редактора настоящего плагина и сохраняет кадр: так внешний вид проверяется без DAW.
 // Запуск: sint_editor_preview <кадр.ppm> [--open] [--preset файл] [--scale 1.5] [--zoom шаги] [--resize ШxВ] [--hold секунды]
 // --zoom масштабирует холст на столько шагов Ctrl+= (отрицательные отдаляют)
+// --focus N ставит фокус на N первых модулей показанного графа
 // --hold держит окно открытым: за это время в него можно отправить события мыши снаружи
 // --bench БЛОКИxМАРШРУТЫ собирает большую схему и меряет путь от правки до готового кадра с настоящим OpenGL
 // Только для разработки, в плагин не входит.
@@ -14,6 +15,8 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -66,6 +69,7 @@ int main(int argc, char** argv) {
   double scale = 1.0;
   int holdMilliseconds = 0;
   int zoomSteps = 0;
+  int focusCount = 0;
   uint32_t resizeWidth = 0;
   uint32_t resizeHeight = 0;
   size_t benchBlocks = 0;
@@ -79,6 +83,8 @@ int main(int argc, char** argv) {
       presetPath = argv[++index];
     } else if (!std::strcmp(argv[index], "--scale") && index + 1 < argc) {
       scale = std::atof(argv[++index]);
+    } else if (!std::strcmp(argv[index], "--focus") && index + 1 < argc) {
+      focusCount = std::atoi(argv[++index]);
     } else if (!std::strcmp(argv[index], "--zoom") && index + 1 < argc) {
       zoomSteps = std::atoi(argv[++index]);
     } else if (!std::strcmp(argv[index], "--hold") && index + 1 < argc) {
@@ -169,6 +175,29 @@ int main(int argc, char** argv) {
       }
     }
 
+    pump(300);
+  }
+
+  if (focusCount > 0) {
+    std::optional<uint32_t> graph;
+    std::set<uint32_t> modules;
+
+    if (isVoiceOpen) {
+      for (const auto& [id, module] : instance->model->getModules()) {
+        if (module.descriptor->role == MODULE_ROLE::GENERATOR) {
+          graph = id;
+          break;
+        }
+      }
+    }
+
+    for (const auto& [id, module] : instance->model->getModules()) {
+      if (module.owner == graph && (int)modules.size() < focusCount) {
+        modules.insert(id);
+      }
+    }
+
+    my_plugin_get_editor_window(instance).setFocused(modules);
     pump(300);
   }
 

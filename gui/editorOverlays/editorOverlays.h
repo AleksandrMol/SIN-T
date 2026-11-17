@@ -27,6 +27,7 @@ class EditorOverlays final {
 
     void showMenu(Rml::Vector2f position, MenuItems items);
     void hideMenu();
+    bool isMenuOpen() const;
 
     /**
      * Скрывает меню, если нажатие пришлось мимо него
