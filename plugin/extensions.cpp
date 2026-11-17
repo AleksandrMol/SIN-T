@@ -144,6 +144,13 @@ bool my_plug_state_load(const clap_plugin_t *plugin, const clap_istream_t *strea
 
   my_plug_replace_state(instance, std::move(*loaded));
 
+  // Другой документ: отменять в нём нечего (D-123). Открытый шаг редактора начинается с новой модели
+  instance->history.clear();
+
+  if (instance->stepDepth > 0) {
+    instance->stepBefore = instance->model;
+  }
+
   return true;
 }
 

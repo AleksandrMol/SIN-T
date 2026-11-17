@@ -57,6 +57,11 @@ class SynthModel {
     ModuleId getNextId() const;
 
     /**
+     * Не даёт счётчику ID уйти назад: отмена возвращает старую модель, а ID отменённых модулей не должны достаться новым (D-036)
+     */
+    void raiseNextId(ModuleId next);
+
+    /**
      * Возвращает модуль или nullptr, если такого нет
      */
     const ModuleInstance* findModule(ModuleId id) const;

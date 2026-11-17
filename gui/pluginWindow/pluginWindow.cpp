@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -18,6 +19,7 @@
 #include "../logoImage/logoImage.h"
 #include "../metalTextures/metalTextures.h"
 #include "../rmlRuntime/rmlRuntime.h"
+#include "../x11Keyboard/x11Keyboard.h"
 
 namespace {
   constexpr uint32_t DEFAULT_WIDTH = 1200;
@@ -77,6 +79,11 @@ namespace {
       case PUGL_KEY_END:
         return Rml::Input::KI_END;
       default:
+        // pugl отдаёт букву без Shift, строчную: у RmlUi буквы идут подряд от KI_A
+        if (key >= 'a' && key <= 'z') {
+          return (Rml::Input::KeyIdentifier)(Rml::Input::KI_A + (key - 'a'));
+        }
+
         return Rml::Input::KI_UNKNOWN;
     }
   }
@@ -279,10 +286,10 @@ struct PluginWindow::Implementation {
         }
         break;
       case PUGL_KEY_PRESS:
-        this->context->ProcessKeyDown(toRmlKey(event->key.key), toRmlModifiers(event->key.state));
+        this->context->ProcessKeyDown(this->findKey(event->key), toRmlModifiers(event->key.state));
         break;
       case PUGL_KEY_RELEASE:
-        this->context->ProcessKeyUp(toRmlKey(event->key.key), toRmlModifiers(event->key.state));
+        this->context->ProcessKeyUp(this->findKey(event->key), toRmlModifiers(event->key.state));
         break;
       case PUGL_TEXT:
         // Управляющие символы уже пришли как нажатие клавиши
@@ -297,6 +304,13 @@ struct PluginWindow::Implementation {
     this->isDirty = true;
 
     return PUGL_SUCCESS;
+  }
+
+  /**
+   * Клавиша для RmlUi. Символ от pugl в нелатинской раскладке — мусор, поэтому он берётся из раскладок X11
+   */
+  Rml::Input::KeyIdentifier findKey(const PuglKeyEvent& key) const {
+    return toRmlKey(findShortcutKey(puglGetNativeWorld(this->world), key.key, key.keycode));
   }
 
   bool isRedrawNeeded() const {

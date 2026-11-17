@@ -90,6 +90,7 @@ add_library(sint_engine STATIC
   engine/stubProcessor/stubProcessor.cpp
   engine/svf/svf.cpp
   engine/synthModel/synthModel.cpp
+  engine/undoHistory/undoHistory.cpp
   engine/voicePool/voicePool.cpp
   tools/tools.cpp
 )
@@ -132,6 +133,7 @@ if(SINT_BUILD_GUI)
     gui/editorView/editorView.cpp
     gui/elementTools/elementTools.cpp
     gui/graphLayout/graphLayout.cpp
+    gui/keyboardLayout/keyboardLayout.cpp
     gui/filterScreen/filterScreen.cpp
     gui/gridDecorator/gridDecorator.cpp
     gui/knob/knob.cpp
@@ -154,6 +156,7 @@ if(SINT_BUILD_GUI)
   # Окно: pugl и OpenGL
   add_library(sint_gui_window STATIC
     gui/pluginWindow/pluginWindow.cpp
+    gui/x11Keyboard/x11Keyboard.cpp
     ${rmlui_SOURCE_DIR}/Backends/RmlUi_Renderer_GL3.cpp
   )
   target_include_directories(sint_gui_window PRIVATE ${rmlui_SOURCE_DIR}/Backends)
@@ -236,6 +239,7 @@ if(SINT_BUILD_TESTS)
     tests/slotTable.test.cpp
     tests/synthModel.test.cpp
     tests/tools.test.cpp
+    tests/undoHistory.test.cpp
     tests/voicePool.test.cpp
     tests/wav.test.cpp
     gui/graphLayout/graphLayout.cpp
@@ -272,11 +276,13 @@ if(SINT_BUILD_TESTS)
       tests/gui/editor.test.cpp
       tests/gui/filterFace.test.cpp
       tests/gui/gridDecorator.test.cpp
+      tests/gui/keyboardLayout.test.cpp
       tests/gui/logoImage.test.cpp
       tests/gui/meshBuilder.test.cpp
       tests/gui/oscillatorFace.test.cpp
       tests/gui/metalTextures.test.cpp
       tests/gui/plateDecorator.test.cpp
+      tests/gui/undo.test.cpp
       tests/gui/viewUpdate.test.cpp
       tests/gui/waveScreen.test.cpp
     )

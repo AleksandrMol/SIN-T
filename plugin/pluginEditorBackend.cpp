@@ -32,6 +32,22 @@ void PluginEditorBackend::endGesture(ModuleId module, const std::string& paramet
   my_plug_end_gesture(this->instance, module, parameter);
 }
 
+void PluginEditorBackend::beginAction() {
+  my_plug_begin_step(this->instance);
+}
+
+void PluginEditorBackend::endAction() {
+  my_plug_end_step(this->instance);
+}
+
+bool PluginEditorBackend::undo() {
+  return my_plug_undo(this->instance);
+}
+
+bool PluginEditorBackend::redo() {
+  return my_plug_redo(this->instance);
+}
+
 float PluginEditorBackend::getDefaultValue(ModuleId module, const ParameterDescriptor& parameter) {
   const ModuleInstance* loaded = this->instance->loadedModel->findModule(module);
 

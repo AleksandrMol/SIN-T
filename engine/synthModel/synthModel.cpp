@@ -56,6 +56,10 @@ ModuleId SynthModel::getNextId() const {
   return this->nextId;
 }
 
+void SynthModel::raiseNextId(ModuleId next) {
+  this->nextId = std::max(this->nextId, next);
+}
+
 const ModuleInstance* SynthModel::findModule(ModuleId id) const {
   const auto it = this->modules.find(id);
 

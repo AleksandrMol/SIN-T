@@ -12,6 +12,7 @@
 #include "../engine/slotTable/slotOutbox.h"
 #include "../engine/slotTable/slotTable.h"
 #include "../engine/synthModel/synthModel.h"
+#include "../engine/undoHistory/undoHistory.h"
 
 #include <cstdint>
 #include <expected>
@@ -26,6 +27,9 @@ extern const char* const MY_PLUGIN_ID;
 
 //Дескриптор
 extern const clap_plugin_descriptor s_my_plugin_desc;
+
+// Столько шагов помнит отмена (D-123)
+inline constexpr size_t UNDO_LIMIT = 100;
 
 // Объект плагина
 struct MyPluginInstance {
@@ -53,6 +57,11 @@ struct MyPluginInstance {
   std::optional<PresetLibrary> presetLibrary; // Пусто, если система не сообщает домашнюю папку
   std::string presetName; // Имя загруженного пресета, в состоянии проекта (D-020)
   uint64_t modelRevision; // Растёт с каждым изменением модели: так редактор узнаёт, что пора перечитать её
+
+  // Отмена (D-122). Шаг открывает редактор на время действия, иначе шаг — одна команда
+  UndoHistory history = UndoHistory(UNDO_LIMIT);
+  int stepDepth;
+  std::optional<SynthModel> stepBefore; // Модель в начале открытого шага
   Engine engine;
 
   struct PluginEditor* editor; // Окно редактора. Пусто, пока хост его не создал
@@ -99,6 +108,18 @@ void my_plug_replace_state(MyPluginInstance *instance, SessionState state);
 // ПРАВКИ ИЗ РЕДАКТОРА
 CommandResult my_plug_apply_command(MyPluginInstance *instance, const Command& command);
 void my_plug_begin_gesture(MyPluginInstance *instance, ModuleId module, const std::string& parameter);
+
+/**
+ * Действие пользователя из нескольких команд — один шаг отмены (D-122). Шаги вкладываются, считается внешний
+ */
+void my_plug_begin_step(MyPluginInstance *instance);
+void my_plug_end_step(MyPluginInstance *instance);
+
+/**
+ * Отмена и возврат. false, если идти некуда или открыт шаг
+ */
+bool my_plug_undo(MyPluginInstance *instance);
+bool my_plug_redo(MyPluginInstance *instance);
 void my_plug_end_gesture(MyPluginInstance *instance, ModuleId module, const std::string& parameter);
 void my_plug_request_host_events(MyPluginInstance *instance);
 void my_plug_send_host_events(MyPluginInstance *instance, const clap_output_events_t *out);

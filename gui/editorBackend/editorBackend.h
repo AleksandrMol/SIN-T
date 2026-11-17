@@ -40,6 +40,18 @@ class EditorBackend {
     virtual void endGesture(ModuleId module, const std::string& parameter) = 0;
 
     /**
+     * Действие из нескольких команд — один шаг отмены: ручка от нажатия до отпускания, перенос группы (D-122)
+     */
+    virtual void beginAction() = 0;
+    virtual void endAction() = 0;
+
+    /**
+     * Отмена и возврат. false, если идти некуда
+     */
+    virtual bool undo() = 0;
+    virtual bool redo() = 0;
+
+    /**
      * Значение, к которому возвращается сброс ручки (D-061)
      */
     virtual float getDefaultValue(ModuleId module, const ParameterDescriptor& parameter) = 0;

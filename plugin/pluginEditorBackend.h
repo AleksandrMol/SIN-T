@@ -17,6 +17,10 @@ class PluginEditorBackend final : public EditorBackend {
     CommandResult apply(const Command& command) override;
     void beginGesture(ModuleId module, const std::string& parameter) override;
     void endGesture(ModuleId module, const std::string& parameter) override;
+    void beginAction() override;
+    void endAction() override;
+    bool undo() override;
+    bool redo() override;
     float getDefaultValue(ModuleId module, const ParameterDescriptor& parameter) override;
     bool isExported(ModuleId module, const std::string& parameter) override;
     std::string getPresetName() override;
