@@ -126,6 +126,7 @@ endif()
 if(SINT_BUILD_GUI)
   # Редактор без окна: его можно запустить в тестах на настоящем RmlUi, без дисплея и OpenGL
   add_library(sint_gui_view STATIC
+    gui/canvasCamera/canvasCamera.cpp
     gui/colorTools/colorTools.cpp
     gui/editorDocument/editorDocument.cpp
     gui/editorOverlays/editorOverlays.cpp
@@ -141,6 +142,7 @@ if(SINT_BUILD_GUI)
     gui/meshBuilder/meshBuilder.cpp
     gui/meshElement/meshElement.cpp
     gui/metalTextures/metalTextures.cpp
+    gui/moduleFocus/moduleFocus.cpp
     gui/parameterControl/parameterControl.cpp
     gui/plateDecorator/plateDecorator.cpp
     gui/plateMesh/plateMesh.cpp

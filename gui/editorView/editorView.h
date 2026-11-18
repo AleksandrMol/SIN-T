@@ -4,7 +4,6 @@
 
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -12,14 +11,17 @@
 #include <vector>
 
 #include "../../engine/modelTypes/modelTypes.h"
+#include "../canvasCamera/canvasCamera.h"
 #include "../editorBackend/editorBackend.h"
 #include "../editorOverlays/editorOverlays.h"
 #include "../editorScene/editorScene.h"
+#include "../moduleFocus/moduleFocus.h"
 
 class WireLayer;
 
 /**
  * Редактор: показывает модель через EditorScene и переводит действия мыши в команды.
+ * Куда смотрит холст, знает CanvasCamera, что в фокусе — ModuleFocus.
  * Состояние схемы хранится только в модели, здесь лишь её отображение (ТЗ §8.2): команда меняет модель,
  * а вид догоняет её в update, откуда бы изменение ни пришло. Как компонент, который рендерит store.
  * Окна и OpenGL не знает, поэтому проверяется тестами на пустой отрисовке
@@ -53,7 +55,7 @@ class EditorView final : public Rml::EventListener {
     const EditorScene& getScene() const;
 
     /**
-     * Модули в фокусе (D-117): к ним применяются действия. Состояние вида, в модель не попадает
+     * Модули в фокусе (D-117): к ним применяются действия
      */
     const std::set<ModuleId>& getFocused() const;
 
@@ -109,10 +111,9 @@ class EditorView final : public Rml::EventListener {
     struct Drag {
       DRAG_KIND kind = DRAG_KIND::NONE;
       Rml::Element* element = nullptr;
-      Rml::Vector2f start{}; // начало в координатах экрана: от него рамка, а у блоков сдвиг
+      Rml::Vector2f start{}; // начало в координатах экрана: от него сдвиг блоков
       Rml::Vector2f lastMouse{};
       std::vector<HeldBlock> blocks;
-      std::set<ModuleId> marqueeBase; // Shift+рамка добавляет к тому, что было выделено
       float value = 0.0f; // Положение ручки: копится, чтобы тонкая настройка и ступени не терялись
       ModTarget knob{}; // Ссылки по ключу, а не номер в списке: номера меняются вместе со схемой
       RouteKey route{};
@@ -126,19 +127,17 @@ class EditorView final : public Rml::EventListener {
     EditorBackend& backend;
     EditorScene scene;
     EditorOverlays overlays;
+    CanvasCamera camera;
+    ModuleFocus focus;
 
     Rml::Element* canvas;
-    Rml::Element* grid;
     Rml::Element* world;
     Rml::Element* presetButton;
     Rml::Element* wireRemove;
-    Rml::Element* marquee;
     WireLayer* wires;
     WireLayer* draft;
 
     std::optional<ModuleId> graph;
-    std::map<std::optional<ModuleId>, Rml::Vector2f> pans;
-    std::map<std::optional<ModuleId>, float> zooms;
 
     uint64_t seenRevision = UINT64_MAX;
     std::string seenStructure;
@@ -148,48 +147,13 @@ class EditorView final : public Rml::EventListener {
 
     Drag drag;
     std::function<void()> requestKeyboard;
-    bool isSpaceHeld = false;
 
-    /**
-     * Сдвиг холста средней кнопкой или Space+ЛКМ (D-117): идёт мимо перетаскивания RmlUi,
-     * которое знает только левую кнопку и начало бы перенос блока или ручки
-     */
-    struct Pan {
-      int button = 0;
-      Rml::Vector2f lastMouse{};
-    };
-
-    std::optional<Pan> pan;
     bool isPanGesture = false; // Нажатие ушло в сдвиг: клик по кнопке под мышью не срабатывает
-
-    std::set<ModuleId> focused;
     bool isSelectGesture = false; // Shift+ЛКМ только выделяет: ручки, кнопки и перенос не срабатывают (D-117)
-    std::optional<ModuleId> soleOnRelease; // Нажатие на модуль из группы: без движения в фокусе останется только он
 
-    float getScale() const;
     Rml::Vector2f readMouse(const Rml::Event& event) const;
 
     void rebuild();
-
-    /**
-     * Сдвигает схему на прокрутку показанного графа, а сетку под ней — на остаток от прокрутки
-     */
-    void setWorldOffset();
-
-    /**
-     * Точка экрана от угла холста, dp: так ставятся рамка выделения и крестик провода, они не масштабируются
-     */
-    Rml::Vector2f toCanvas(Rml::Vector2f point) const;
-
-    /**
-     * Точка экрана в координатах схемы, dp
-     */
-    Rml::Vector2f toWorld(Rml::Vector2f point) const;
-
-    /**
-     * Меняет масштаб в factor раз так, что точка экрана point остаётся над той же точкой схемы
-     */
-    void zoomAt(Rml::Vector2f point, float factor);
     void freezeLayout();
     ModulePosition findFreePosition(ModulePosition start) const;
 
@@ -206,7 +170,6 @@ class EditorView final : public Rml::EventListener {
      * Конец перетаскивания. isCommit — мышь отпустили, и перенос блоков записывается; иначе его оборвала перестройка
      */
     void endDrag(bool isCommit);
-    void updateMarquee(Rml::Vector2f mouse);
     void handleMouseMove(Rml::Event& event);
     void handleMouseUp(Rml::Event& event);
     void handleClick(Rml::Event& event);
@@ -218,7 +181,6 @@ class EditorView final : public Rml::EventListener {
     void handleScroll(Rml::Event& event);
     void handleKey(Rml::Event& event);
     void handleKeyUp(Rml::Event& event);
-    void panBy(Rml::Vector2f delta);
     void runAction(const std::string& action, Rml::Element* element);
 
     void startWireDrag(Rml::Element* element);
