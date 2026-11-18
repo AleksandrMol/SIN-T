@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <expected>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../../engine/command/command.h"
@@ -66,4 +67,42 @@ class EditorBackend {
     virtual std::expected<void, std::string> loadPreset(const std::string& name) = 0;
     virtual std::expected<void, std::string> loadDefaultPreset() = 0;
     virtual std::expected<void, std::string> savePreset(const std::string& name, PRESET_WRITE mode) = 0;
+};
+
+/**
+ * Шаг отмены на время жизни объекта (D-122), как std::lock_guard у мьютекса: закрывается сам на любом выходе.
+ * Переносится, но не копируется: перетаскивание держит его, пока не отпустят мышь
+ */
+class ActionScope {
+  public:
+    explicit ActionScope(EditorBackend& backend) : backend(&backend) {
+      backend.beginAction();
+    }
+
+    ~ActionScope() {
+      this->close();
+    }
+
+    ActionScope(ActionScope&& other) noexcept : backend(std::exchange(other.backend, nullptr)) {}
+
+    ActionScope& operator=(ActionScope&& other) noexcept {
+      if (this != &other) {
+        this->close();
+        this->backend = std::exchange(other.backend, nullptr);
+      }
+
+      return *this;
+    }
+
+    ActionScope(const ActionScope&) = delete;
+    ActionScope& operator=(const ActionScope&) = delete;
+
+  private:
+    EditorBackend* backend;
+
+    void close() {
+      if (this->backend) {
+        std::exchange(this->backend, nullptr)->endAction();
+      }
+    }
 };

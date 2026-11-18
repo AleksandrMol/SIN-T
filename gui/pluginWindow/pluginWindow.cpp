@@ -433,7 +433,7 @@ void PluginWindow::openGraph(std::optional<uint32_t> generator) {
 
 void PluginWindow::setFocused(const std::set<uint32_t>& modules) {
   if (this->implementation->editor) {
-    this->implementation->editor->setFocused({ modules.begin(), modules.end() });
+    this->implementation->editor->setFocused(modules);
     this->implementation->isDirty = true;
   }
 }

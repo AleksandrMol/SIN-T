@@ -217,6 +217,13 @@ struct EditorFixture {
     return this->text(value ? value : cell->QuerySelector(".field-value"));
   }
 
+  /**
+   * Заголовок блока: за него блок берут и выделяют
+   */
+  Rml::Element* blockTitle(ModuleId module) const {
+    return this->block(module)->QuerySelector(".block-title");
+  }
+
   Rml::Element* port(ModuleId module, const std::string& port, const std::string& kind) const {
     return this->get(".port." + kind + "[data-module=\"" + std::to_string(module) + "\"][data-port=\"" + port + "\"]");
   }
@@ -257,10 +264,10 @@ struct EditorFixture {
     this->frame();
   }
 
-  void click(Rml::Element* element, int button = 0) {
+  void click(Rml::Element* element, int button = 0, int modifiers = 0) {
     this->moveMouse(this->center(element));
-    this->press(button);
-    this->release(button);
+    this->press(button, modifiers);
+    this->release(button, modifiers);
 
     // Иначе следующий клик рядом по времени превратился бы в двойной
     this->context->ProcessMouseMove(1, 1, 0);
@@ -277,23 +284,28 @@ struct EditorFixture {
     this->release();
   }
 
-  void dragTo(Rml::Vector2f from, Rml::Vector2f to, int modifiers = 0) {
+  void dragTo(Rml::Vector2f from, Rml::Vector2f to, int modifiers = 0, int button = 0) {
     this->moveMouse(from);
-    this->press(0, modifiers);
+    this->press(button, modifiers);
     this->moveMouse(from + (to - from) * 0.5f, modifiers);
     this->moveMouse(to, modifiers);
-    this->release(0, modifiers);
+    this->release(button, modifiers);
   }
 
   /**
    * Сдвиг холста средней кнопкой: ЛКМ по пустому холсту тянет рамку выделения (D-117)
    */
   void panCanvas(Rml::Vector2f from, Rml::Vector2f to) {
-    this->moveMouse(from);
-    this->press(MIDDLE_BUTTON);
-    this->moveMouse(from + (to - from) * 0.5f);
-    this->moveMouse(to);
-    this->release(MIDDLE_BUTTON);
+    this->dragTo(from, to, 0, MIDDLE_BUTTON);
+  }
+
+  /**
+   * Нажатие и отпускание клавиши. Space для сдвига держат без отпускания, его так не нажимают
+   */
+  void key(Rml::Input::KeyIdentifier key, int modifiers = 0) {
+    this->context->ProcessKeyDown(key, modifiers);
+    this->context->ProcessKeyUp(key, modifiers);
+    this->frame();
   }
 
   void drag(Rml::Element* from, Rml::Element* to) {

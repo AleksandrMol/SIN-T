@@ -167,9 +167,13 @@ int main(int argc, char** argv) {
 
   pump(400);
 
+  // --voice открывает первый генератор, --focus берёт модули показанного графа
+  std::optional<uint32_t> graph;
+
   if (isVoiceOpen) {
     for (const auto& [id, module] : instance->model->getModules()) {
       if (module.descriptor->role == MODULE_ROLE::GENERATOR) {
+        graph = id;
         my_plugin_get_editor_window(instance).openGraph(id);
         break;
       }
@@ -179,17 +183,7 @@ int main(int argc, char** argv) {
   }
 
   if (focusCount > 0) {
-    std::optional<uint32_t> graph;
     std::set<uint32_t> modules;
-
-    if (isVoiceOpen) {
-      for (const auto& [id, module] : instance->model->getModules()) {
-        if (module.descriptor->role == MODULE_ROLE::GENERATOR) {
-          graph = id;
-          break;
-        }
-      }
-    }
 
     for (const auto& [id, module] : instance->model->getModules()) {
       if (module.owner == graph && (int)modules.size() < focusCount) {

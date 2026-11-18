@@ -117,6 +117,9 @@ class EditorView final : public Rml::EventListener {
       ModTarget knob{}; // Ссылки по ключу, а не номер в списке: номера меняются вместе со схемой
       RouteKey route{};
       WireDrag wire{};
+
+      // Перетаскивание — один шаг отмены (D-122). Сброс перетаскивания закрывает шаг, в том числе когда окно закрыли посреди него
+      std::optional<ActionScope> action;
     };
 
     Rml::ElementDocument* document;
@@ -162,7 +165,6 @@ class EditorView final : public Rml::EventListener {
     std::set<ModuleId> focused;
     bool isSelectGesture = false; // Shift+ЛКМ только выделяет: ручки, кнопки и перенос не срабатывают (D-117)
     std::optional<ModuleId> soleOnRelease; // Нажатие на модуль из группы: без движения в фокусе останется только он
-    bool isActionOpen = false; // Перетаскивание идёт одним шагом отмены (D-122)
 
     float getScale() const;
     Rml::Vector2f readMouse(const Rml::Event& event) const;
@@ -173,6 +175,11 @@ class EditorView final : public Rml::EventListener {
      * Сдвигает схему на прокрутку показанного графа, а сетку под ней — на остаток от прокрутки
      */
     void setWorldOffset();
+
+    /**
+     * Точка экрана от угла холста, dp: так ставятся рамка выделения и крестик провода, они не масштабируются
+     */
+    Rml::Vector2f toCanvas(Rml::Vector2f point) const;
 
     /**
      * Точка экрана в координатах схемы, dp
@@ -193,9 +200,12 @@ class EditorView final : public Rml::EventListener {
      * Модуль, блоку которого принадлежит элемент
      */
     std::optional<ModuleId> findBlockModule(Rml::Element* element) const;
-    void startBlockDrag(Rml::Vector2f mouse);
-    void openAction();
-    void closeAction();
+    void startBlockDrag();
+
+    /**
+     * Конец перетаскивания. isCommit — мышь отпустили, и перенос блоков записывается; иначе его оборвала перестройка
+     */
+    void endDrag(bool isCommit);
     void updateMarquee(Rml::Vector2f mouse);
     void handleMouseMove(Rml::Event& event);
     void handleMouseUp(Rml::Event& event);

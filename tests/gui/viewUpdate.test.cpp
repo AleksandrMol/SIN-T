@@ -423,10 +423,10 @@ namespace {
     }
 
     /**
-     * Точка в пикселях окна: от масштаба и раскладки она не зависит
+     * Точка в пикселях окна: от масштаба и раскладки она не зависит. По умолчанию в документе, то есть в панели
      */
-    Rml::Element* addPoint(int x, int y) {
-      Rml::Element* point = this->document->AppendChild(this->document->CreateElement("div"));
+    Rml::Element* addPoint(int x, int y, Rml::Element* parent = nullptr) {
+      Rml::Element* point = (parent ? parent : this->document)->AppendChild(this->document->CreateElement("div"));
 
       point->SetAttribute("style", "position: absolute; left: " + std::to_string(x) + "px; top: " + std::to_string(y) + "px; width: 0px; height: 0px;");
 
@@ -742,15 +742,7 @@ TEST_CASE_FIXTURE(ViewUpdateFixture, "Провод с холста толще п
 
   canvas->SetAttribute(CANVAS_ATTRIBUTE, "");
 
-  const auto addCanvasPoint = [&](int x, int y) {
-    Rml::Element* point = canvas->AppendChild(this->document->CreateElement("div"));
-
-    point->SetAttribute("style", "position: absolute; left: " + std::to_string(x) + "px; top: " + std::to_string(y) + "px; width: 0px; height: 0px;");
-
-    return point;
-  };
-
-  this->wires()->setWires({ { addCanvasPoint(100, 100), addCanvasPoint(300, 100), WIRE_KIND::AUDIO } });
+  this->wires()->setWires({ { this->addPoint(100, 100, canvas), this->addPoint(300, 100, canvas), WIRE_KIND::AUDIO } });
   this->draft()->setDraft(this->addPoint(100, 300), WIRE_KIND::AUDIO);
   this->draft()->moveDraft(Rml::Vector2f(300.0f, 300.0f));
   this->render();

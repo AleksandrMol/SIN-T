@@ -62,9 +62,6 @@ EditorView::EditorView(Rml::ElementDocument* document, EditorBackend& backend, s
 }
 
 EditorView::~EditorView() {
-  // Окно закрыли посреди перетаскивания: незакрытый шаг заблокировал бы отмену
-  this->closeAction();
-
   for (const Rml::EventId id : LISTENED_EVENTS) {
     this->document->RemoveEventListener(id, this);
   }
@@ -104,9 +101,7 @@ float EditorView::getZoom() const {
 }
 
 void EditorView::zoomCanvas(int steps) {
-  const Rml::Vector2f middle = this->canvas->GetAbsoluteOffset(Rml::BoxArea::Border) + this->canvas->GetBox().GetSize(Rml::BoxArea::Border) * 0.5f;
-
-  this->zoomAt(middle, std::pow(ZOOM_STEP, (float)steps));
+  this->zoomAt(findCenter(this->canvas), std::pow(ZOOM_STEP, (float)steps));
 }
 
 void EditorView::releaseKeys() {
@@ -166,15 +161,9 @@ bool EditorView::update() {
 }
 
 void EditorView::rebuild() {
-  // Перестройка уничтожает элементы: начатое действие продолжать не с чем
+  // Перестройка уничтожает элементы: начатое действие продолжать не с чем. Рамка держится за холст, он остаётся
   if (this->drag.kind != DRAG_KIND::NONE && this->drag.kind != DRAG_KIND::MARQUEE) {
-    if (this->drag.kind == DRAG_KIND::KNOB) {
-      this->backend.endGesture(this->drag.knob.module, this->drag.knob.parameter);
-    }
-
-    this->drag = {};
-    this->draft->clearDraft();
-    this->closeAction();
+    this->endDrag(false);
   }
 
   this->scene.rebuild(this->graph);
@@ -198,7 +187,7 @@ void EditorView::setWorldOffset() {
     this->document->SetProperty(Rml::PropertyId::FontSize, makeLength(zoom));
 
     // Отступ слоя сетки — её период: с новым размером слоя сетка строится заново под новый шаг
-    const float period = GRID_PERIOD_DP * zoom;
+    const float period = getGridPeriod(zoom);
 
     this->grid->SetAttribute(GRID_ZOOM_ATTRIBUTE, zoom);
     this->grid->SetProperty(Rml::PropertyId::PaddingRight, makeLength(period));
@@ -211,13 +200,15 @@ void EditorView::setWorldOffset() {
   this->grid->SetProperty(Rml::PropertyId::Top, makeLength(gridOffset.y));
 }
 
+Rml::Vector2f EditorView::toCanvas(Rml::Vector2f point) const {
+  return (point - this->canvas->GetAbsoluteOffset(Rml::BoxArea::Padding)) / this->getScale();
+}
+
 Rml::Vector2f EditorView::toWorld(Rml::Vector2f point) const {
   // Угол схемы из прокрутки, а не из раскладки: несколько щелчков колеса приходят до неё, и раскладка ещё старая
   const auto pan = this->pans.find(this->graph);
-  const Rml::Vector2f origin = this->canvas->GetAbsoluteOffset(Rml::BoxArea::Padding)
-    + (pan == this->pans.end() ? Rml::Vector2f(0.0f, 0.0f) : pan->second) * this->getScale();
 
-  return (point - origin) / (this->getScale() * this->getZoom());
+  return (this->toCanvas(point) - (pan == this->pans.end() ? Rml::Vector2f(0.0f, 0.0f) : pan->second)) / this->getZoom();
 }
 
 void EditorView::zoomAt(Rml::Vector2f point, float factor) {
@@ -346,12 +337,13 @@ void EditorView::handleMouseDown(Rml::Event& event) {
 
   if (button == LEFT_BUTTON) {
     this->focusOnPress(target, event.GetParameter("shift_key", 0) != 0);
-  }
 
-  if (button == LEFT_BUTTON && isCanvas) {
-    const auto wire = this->wires->findWire(mouse, WIRE_TOLERANCE * this->getScale());
+    if (isCanvas) {
+      const auto wire = this->wires->findWire(mouse, WIRE_TOLERANCE * this->getScale());
 
-    this->selectWire(wire ? std::optional(this->scene.getWireRefs()[*wire]) : std::nullopt);
+      this->selectWire(wire ? std::optional(this->scene.getWireRefs()[*wire]) : std::nullopt);
+    }
+
     return;
   }
 
@@ -420,9 +412,9 @@ void EditorView::focusOnPress(Rml::Element* target, bool isShift) {
     return;
   }
 
-  std::set<ModuleId> modules = this->focused;
-
   if (isShift) {
+    std::set<ModuleId> modules = this->focused;
+
     this->isSelectGesture = true;
 
     if (!modules.erase(*module)) {
@@ -430,9 +422,9 @@ void EditorView::focusOnPress(Rml::Element* target, bool isShift) {
     }
 
     this->setFocused(std::move(modules));
-  } else if (!modules.contains(*module)) {
+  } else if (!this->focused.contains(*module)) {
     this->setFocused({ *module });
-  } else if (modules.size() > 1) {
+  } else if (this->focused.size() > 1) {
     this->soleOnRelease = *module;
   }
 }
@@ -535,7 +527,7 @@ void EditorView::runAction(const std::string& action, Rml::Element* element) {
   } else if (action == "save-as") {
     this->savePresetAs();
   } else if (action == "add-module") {
-    const Rml::Vector2f center = this->toWorld(this->canvas->GetAbsoluteOffset(Rml::BoxArea::Border) + this->canvas->GetBox().GetSize(Rml::BoxArea::Border) * 0.5f);
+    const Rml::Vector2f center = this->toWorld(findCenter(this->canvas));
 
     this->showModuleMenu(below, { center.x - 126.0f, center.y - 60.0f });
   } else if (action == "add-route") {
@@ -571,10 +563,10 @@ void EditorView::handleDragStart(Rml::Event& event) {
     this->updateMarquee(mouse);
     this->marquee->SetClass("hidden", false);
   } else if (kind == "block") {
-    this->startBlockDrag(mouse);
+    this->startBlockDrag();
   } else if (kind == "knob") {
     if (const KnobView* view = this->scene.findKnob(element)) {
-      this->openAction();
+      this->drag.action.emplace(this->backend);
       this->drag.kind = DRAG_KIND::KNOB;
       this->drag.knob = { view->module, view->parameter->key };
       this->drag.value = view->knob->getValue();
@@ -584,7 +576,7 @@ void EditorView::handleDragStart(Rml::Event& event) {
     this->startWireDrag(element);
   } else if (kind == "depth") {
     if (const RouteView* view = this->scene.findRoute(element)) {
-      this->openAction();
+      this->drag.action.emplace(this->backend);
       this->drag.kind = DRAG_KIND::DEPTH;
       this->drag.route = view->key;
       this->setDepthFromMouse(mouse.x);
@@ -595,9 +587,9 @@ void EditorView::handleDragStart(Rml::Event& event) {
 /**
  * Берёт за мышью все выделенные блоки показанного графа: нажатие уже поставило фокус на этот блок
  */
-void EditorView::startBlockDrag(Rml::Vector2f mouse) {
+void EditorView::startBlockDrag() {
   // Запись авторасстановки и перенос всех блоков — один шаг
-  this->openAction();
+  this->drag.action.emplace(this->backend);
   this->freezeLayout();
   this->drag.kind = DRAG_KIND::BLOCK;
 
@@ -613,8 +605,6 @@ void EditorView::startBlockDrag(Rml::Vector2f mouse) {
       this->drag.blocks.push_back({ module, found->second, this->toWorld(found->second->GetAbsoluteOffset(Rml::BoxArea::Border)) });
     }
   }
-
-  this->drag.start = mouse;
 }
 
 /**
@@ -623,7 +613,7 @@ void EditorView::startBlockDrag(Rml::Vector2f mouse) {
 void EditorView::updateMarquee(Rml::Vector2f mouse) {
   const Rml::Vector2f from(std::min(this->drag.start.x, mouse.x), std::min(this->drag.start.y, mouse.y));
   const Rml::Vector2f to(std::max(this->drag.start.x, mouse.x), std::max(this->drag.start.y, mouse.y));
-  const Rml::Vector2f corner = (from - this->canvas->GetAbsoluteOffset(Rml::BoxArea::Padding)) / this->getScale();
+  const Rml::Vector2f corner = this->toCanvas(from);
   const Rml::Vector2f size = (to - from) / this->getScale();
   std::set<ModuleId> modules = this->drag.marqueeBase;
 
@@ -694,21 +684,22 @@ void EditorView::handleDrop(Rml::Event& event) {
 }
 
 void EditorView::handleDragEnd() {
+  this->endDrag(true);
+}
+
+void EditorView::endDrag(bool isCommit) {
   switch (this->drag.kind) {
-    case DRAG_KIND::BLOCK: {
-      // Блоки отпускаются по очереди: каждый — своя команда, модель меняется после всех
-      const std::vector<HeldBlock> blocks = std::move(this->drag.blocks);
+    case DRAG_KIND::BLOCK:
+      // Каждый блок — своя команда, все они в шаге перетаскивания. Оборванный перенос не записывается
+      if (isCommit) {
+        for (const HeldBlock& block : this->drag.blocks) {
+          const Rml::Vector2f offset = this->toWorld(block.element->GetAbsoluteOffset(Rml::BoxArea::Border));
 
-      this->drag.blocks.clear();
-
-      for (const HeldBlock& block : blocks) {
-        const Rml::Vector2f offset = this->toWorld(block.element->GetAbsoluteOffset(Rml::BoxArea::Border));
-
-        this->report(this->backend.apply(SetModulePosition{ block.module, { offset.x, offset.y } }));
+          this->report(this->backend.apply(SetModulePosition{ block.module, { offset.x, offset.y } }));
+        }
       }
 
       break;
-    }
 
     case DRAG_KIND::MARQUEE:
       this->marquee->SetClass("hidden", true);
@@ -723,26 +714,12 @@ void EditorView::handleDragEnd() {
       this->draft->clearDraft();
       break;
 
-    default:
+    case DRAG_KIND::DEPTH:
+    case DRAG_KIND::NONE:
       break;
   }
 
   this->drag = {};
-  this->closeAction();
-}
-
-void EditorView::openAction() {
-  if (!this->isActionOpen) {
-    this->backend.beginAction();
-    this->isActionOpen = true;
-  }
-}
-
-void EditorView::closeAction() {
-  if (this->isActionOpen) {
-    this->isActionOpen = false;
-    this->backend.endAction();
-  }
 }
 
 void EditorView::handleScroll(Rml::Event& event) {
@@ -779,27 +756,45 @@ void EditorView::handleKey(Rml::Event& event) {
       this->setFocused({});
       this->selectWire(std::nullopt);
     }
-  } else if (key == Rml::Input::KI_RETURN && isPromptOpen) {
-    this->overlays.acceptPrompt();
-  } else if ((key == Rml::Input::KI_DELETE || key == Rml::Input::KI_BACK) && !isPromptOpen) {
+
+    return;
+  }
+
+  // Остальные клавиши, пока открыт ввод, принадлежат ему
+  if (isPromptOpen) {
+    if (key == Rml::Input::KI_RETURN) {
+      this->overlays.acceptPrompt();
+    }
+
+    return;
+  }
+
+  if (key == Rml::Input::KI_DELETE || key == Rml::Input::KI_BACK) {
     this->removeSelectedWire();
-  } else if (key == Rml::Input::KI_SPACE && !isPromptOpen) {
+    return;
+  }
+
+  if (key == Rml::Input::KI_SPACE) {
     this->isSpaceHeld = true;
-  } else if (event.GetParameter("ctrl_key", 0) != 0 && !isPromptOpen && (key == Rml::Input::KI_Z || key == Rml::Input::KI_Y)) {
+    return;
+  }
+
+  if (event.GetParameter("ctrl_key", 0) == 0) {
+    return;
+  }
+
+  if (key == Rml::Input::KI_Z || key == Rml::Input::KI_Y) {
     // Ctrl+Z назад, Ctrl+Shift+Z и Ctrl+Y вперёд (D-122). Посреди перетаскивания шаг ещё не записан
     const bool isRedo = key == Rml::Input::KI_Y || event.GetParameter("shift_key", 0) != 0;
 
-    if (!this->isActionOpen) {
+    if (!this->drag.action) {
       this->overlays.hideMenu();
       isRedo ? this->backend.redo() : this->backend.undo();
     }
-  } else if (event.GetParameter("ctrl_key", 0) != 0 && !isPromptOpen) {
-    const bool isIn = key == Rml::Input::KI_OEM_PLUS || key == Rml::Input::KI_ADD;
-    const bool isOut = key == Rml::Input::KI_OEM_MINUS || key == Rml::Input::KI_SUBTRACT;
-
-    if (isIn || isOut) {
-      this->zoomCanvas(isIn ? 1 : -1);
-    }
+  } else if (key == Rml::Input::KI_OEM_PLUS || key == Rml::Input::KI_ADD) {
+    this->zoomCanvas(1);
+  } else if (key == Rml::Input::KI_OEM_MINUS || key == Rml::Input::KI_SUBTRACT) {
+    this->zoomCanvas(-1);
   }
 }
 
@@ -939,8 +934,7 @@ void EditorView::selectWire(std::optional<WireRef> wire) {
   }
 
   const size_t index = (size_t)(found - refs.begin());
-  const float scale = this->getScale();
-  const Rml::Vector2f middle = (this->wires->findMiddle(index) - this->canvas->GetAbsoluteOffset(Rml::BoxArea::Border)) / scale;
+  const Rml::Vector2f middle = this->toCanvas(this->wires->findMiddle(index));
 
   this->wires->selectWire(index);
   this->wireRemove->SetProperty(Rml::PropertyId::Left, makeLength(middle.x - 10.0f));
@@ -1075,7 +1069,8 @@ void EditorView::showModuleMenu(Rml::Vector2f position, ModulePosition place) {
 
 void EditorView::addModule(const std::string& type, ModulePosition place) {
   // Запись авторасстановки, модуль и его место — один шаг отмены
-  this->backend.beginAction();
+  const ActionScope action(this->backend);
+
   this->freezeLayout();
 
   const CommandResult result = this->backend.apply(AddModule{ type, this->graph });
@@ -1085,8 +1080,6 @@ void EditorView::addModule(const std::string& type, ModulePosition place) {
   } else {
     this->report(result);
   }
-
-  this->backend.endAction();
 }
 
 void EditorView::showPresetMenu() {

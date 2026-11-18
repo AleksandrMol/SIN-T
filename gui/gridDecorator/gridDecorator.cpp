@@ -57,7 +57,7 @@ namespace {
 }
 
 Rml::Vector2f getGridOffset(Rml::Vector2f pan, float zoom) {
-  const float period = GRID_PERIOD_DP * zoom;
+  const float period = getGridPeriod(zoom);
 
   return Rml::Vector2f(wrapPan(pan.x, period), wrapPan(pan.y, period));
 }
