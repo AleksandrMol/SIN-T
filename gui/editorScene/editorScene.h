@@ -146,6 +146,7 @@ class EditorScene final {
     void buildField(Rml::Element* parent, const ModuleInstance& module, const ParameterDescriptor& parameter, const std::string& icon, const std::string& label, const std::string& className);
     void addParameterMarks(Rml::Element* cell, const ModuleInstance& module, const ParameterDescriptor& parameter);
     void addStepButton(Rml::Element* parent, ModuleId module, const std::string& parameter, int step, const std::string& text);
+    Rml::Element* buildStepSelect(Rml::Element* parent, const ModuleInstance& module, const std::string& key, std::set<std::string>& placed);
     void buildOscillatorFace(Rml::Element* body, const ModuleInstance& module);
     void buildFilterFace(Rml::Element* body, const ModuleInstance& module);
     void buildRemainingKnobs(Rml::Element* body, const ModuleInstance& module, const std::set<std::string>& placed);

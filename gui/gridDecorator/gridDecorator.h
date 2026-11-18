@@ -18,6 +18,13 @@ constexpr int GRID_MAJOR_EVERY = 4;
 constexpr float GRID_PERIOD_DP = GRID_CELL_DP * (float)GRID_MAJOR_EVERY;
 
 /**
+ * Период сетки при масштабе холста zoom, dp: на столько слой сетки больше холста и в этих пределах ездит
+ */
+constexpr float getGridPeriod(float zoom) {
+  return GRID_PERIOD_DP * zoom;
+}
+
+/**
  * Где поставить слой сетки, dp, чтобы её линии шли вместе со схемой, сдвинутой на pan.
  * Слой ездит только в пределах одного периода: на целый период сетка выглядит так же,
  * поэтому сдвиг — остаток от pan, от −период до нуля, а слой всегда закрывает весь холст

@@ -116,6 +116,11 @@ void my_plug_begin_step(MyPluginInstance *instance);
 void my_plug_end_step(MyPluginInstance *instance);
 
 /**
+ * Другой документ: отменять в нём нечего (D-123). Открытый шаг редактора начинается с текущей модели
+ */
+void my_plug_reset_history(MyPluginInstance *instance);
+
+/**
  * Отмена и возврат. false, если идти некуда или открыт шаг
  */
 bool my_plug_undo(MyPluginInstance *instance);

@@ -26,5 +26,5 @@ uint32_t findShortcutKey(void* display, uint32_t puglKey, uint32_t keycode) {
     groups[(size_t)group] = (uint32_t)XkbKeycodeToKeysym(x11, (KeyCode)keycode, group, 0);
   }
 
-  return resolveShortcutKey(puglKey, (uint32_t)XkbKeycodeToKeysym(x11, (KeyCode)keycode, state.group, 0), groups);
+  return resolveShortcutKey(puglKey, groups[(size_t)state.group], groups);
 }

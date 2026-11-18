@@ -23,6 +23,10 @@ float getUnitScale(Rml::Element* element) {
   return Rml::ElementUtilities::GetDensityIndependentPixelRatio(element);
 }
 
+Rml::Vector2f findCenter(Rml::Element* element) {
+  return element->GetAbsoluteOffset(Rml::BoxArea::Border) + element->GetBox().GetSize(Rml::BoxArea::Border) * 0.5f;
+}
+
 std::string readText(Rml::Element* element, const char* attribute) {
   return element->GetAttribute<Rml::String>(attribute, "");
 }

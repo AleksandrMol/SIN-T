@@ -6,8 +6,20 @@
 // Правки со стороны плагина: редактор меняет модель только отсюда (D-030). Всё на главном потоке (ТЗ §11.2)
 
 namespace {
+  /**
+   * Без этого DAW не предложит сохранить проект (D-067)
+   */
+  void markDirty(MyPluginInstance *instance) {
+    if (instance->hostState) {
+      instance->hostState->mark_dirty(instance->host);
+    }
+  }
+
+  /**
+   * Таблица слотов изменилась: хост забывает заменённые слоты и перечитывает список
+   */
   void notifyHost(MyPluginInstance *instance, const SlotTable& previous) {
-    if (!instance->hostParams || instance->slots == previous) {
+    if (!instance->hostParams) {
       return;
     }
 
@@ -17,6 +29,36 @@ namespace {
 
     // Имена сдвигаются вслед за номерами модулей, новые слоты становятся видимыми
     instance->hostParams->rescan(instance->host, CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_TEXT | CLAP_PARAM_RESCAN_INFO);
+  }
+
+  /**
+   * Доносит изменённую схему до таблицы слотов, движка и хоста. true, если таблица слотов осталась прежней
+   */
+  bool syncStructure(MyPluginInstance *instance) {
+    const SlotTable previous = instance->slots;
+
+    instance->slots.sync(*instance->model);
+    instance->engine.setSlotTargets(instance->slots.getTargets());
+    instance->engine.applyModel(*instance->model);
+
+    const bool isSameSlots = instance->slots == previous;
+
+    if (!isSameSlots) {
+      notifyHost(instance, previous);
+    }
+
+    return isSameSlots;
+  }
+
+  /**
+   * Ставит другую модель затуханием, как загрузка пресета. Таблица остаётся:
+   * слот сохранит тот модуль, который есть и в новой модели под тем же ID и типом
+   */
+  void replaceKeepingSlots(MyPluginInstance *instance, SynthModel model, std::string presetName) {
+    SessionState state = { .model = std::move(model), .slots = instance->slots, .presetName = std::move(presetName) };
+
+    state.slots.sync(state.model);
+    my_plug_replace_state(instance, std::move(state));
   }
 
   /**
@@ -40,10 +82,7 @@ namespace {
    */
   void applyChange(MyPluginInstance *instance, const Command& command) {
     instance->modelRevision++;
-
-    if (instance->hostState) {
-      instance->hostState->mark_dirty(instance->host);
-    }
+    markDirty(instance);
 
     if (const auto* parameter = std::get_if<SetParameter>(&command)) {
       instance->engine.applyModel(*instance->model);
@@ -52,12 +91,7 @@ namespace {
       return;
     }
 
-    const SlotTable previous = instance->slots;
-
-    instance->slots.sync(*instance->model);
-    instance->engine.setSlotTargets(instance->slots.getTargets());
-    instance->engine.applyModel(*instance->model);
-    notifyHost(instance, previous);
+    syncStructure(instance);
   }
 
   UndoState makeUndoState(const MyPluginInstance *instance) {
@@ -76,6 +110,11 @@ namespace {
 
     my_plug_sync_slot_values(instance);
 
+    // Идти некуда: снимок текущего состояния не нужен. Зажатый Ctrl+Z повторяется десятки раз в секунду
+    if ((isRedo ? instance->history.getRedoCount() : instance->history.getUndoCount()) == 0) {
+      return false;
+    }
+
     std::optional<UndoStep> step = isRedo ? instance->history.redo(makeUndoState(instance)) : instance->history.undo(makeUndoState(instance));
 
     if (!step) {
@@ -87,30 +126,19 @@ namespace {
     model.raiseNextId(instance->model->getNextId());
 
     if (step->isReplacement) {
-      SessionState state = { .model = std::move(model), .slots = instance->slots, .presetName = std::move(step->state.presetName) };
-
-      state.slots.sync(state.model);
-      my_plug_replace_state(instance, std::move(state));
+      replaceKeepingSlots(instance, std::move(model), std::move(step->state.presetName));
       instance->loadedModel = std::move(step->state.loadedModel);
     } else {
-      const SlotTable previous = instance->slots;
-
       instance->model = std::move(model);
       instance->modelRevision++;
-      instance->slots.sync(*instance->model);
-      instance->engine.setSlotTargets(instance->slots.getTargets());
-      instance->engine.applyModel(*instance->model);
-      notifyHost(instance, previous);
 
       // Значения вернулись, а слоты те же: хосту нужно перечитать значения
-      if (instance->hostParams && instance->slots == previous) {
+      if (syncStructure(instance) && instance->hostParams) {
         instance->hostParams->rescan(instance->host, CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_TEXT);
       }
     }
 
-    if (instance->hostState) {
-      instance->hostState->mark_dirty(instance->host);
-    }
+    markDirty(instance);
 
     return true;
   }
@@ -160,6 +188,14 @@ void my_plug_end_step(MyPluginInstance *instance) {
   instance->stepBefore.reset();
 }
 
+void my_plug_reset_history(MyPluginInstance *instance) {
+  instance->history.clear();
+
+  if (instance->stepDepth > 0) {
+    instance->stepBefore = instance->model;
+  }
+}
+
 bool my_plug_undo(MyPluginInstance *instance) {
   return moveInHistory(instance, false);
 }
@@ -194,16 +230,9 @@ std::expected<void, std::string> my_plug_load_preset(MyPluginInstance *instance,
   // Загрузка — шаг отмены: случайно выбранный пресет не уносит правки (D-123)
   UndoState before = makeUndoState(instance);
 
-  // Таблица остаётся: слот сохранит тот модуль, который есть и в новом пресете под тем же ID и типом
-  SessionState state = { .model = std::move(*loaded), .slots = instance->slots, .presetName = std::move(name) };
-
-  state.slots.sync(state.model);
-  my_plug_replace_state(instance, std::move(state));
+  replaceKeepingSlots(instance, std::move(*loaded), std::move(name));
   instance->history.push(std::move(before), true);
-
-  if (instance->hostState) {
-    instance->hostState->mark_dirty(instance->host);
-  }
+  markDirty(instance);
 
   return {};
 }
@@ -221,10 +250,7 @@ std::expected<void, std::string> my_plug_save_preset(MyPluginInstance *instance,
 
   instance->presetName = name;
   instance->modelRevision++;
-
-  if (instance->hostState) {
-    instance->hostState->mark_dirty(instance->host);
-  }
+  markDirty(instance);
 
   return {};
 }

@@ -24,10 +24,6 @@ namespace {
   constexpr float ARROW_LENGTH = 9.0f;
   constexpr float ARROW_WIDTH = 5.0f;
 
-  Rml::Vector2f findCenter(Rml::Element* element) {
-    return element->GetAbsoluteOffset(Rml::BoxArea::Border) + element->GetBox().GetSize(Rml::BoxArea::Border) * 0.5f;
-  }
-
   /**
    * Провод упирается в левый край цели, а не в её центр: стрелка и значение ручки остаются видны
    */

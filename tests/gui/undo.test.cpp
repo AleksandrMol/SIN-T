@@ -44,12 +44,6 @@ namespace {
   };
 
   struct UndoFixture : EditorFixture {
-    void key(Rml::Input::KeyIdentifier key, int modifiers) {
-      this->context->ProcessKeyDown(key, modifiers);
-      this->context->ProcessKeyUp(key, modifiers);
-      this->frame();
-    }
-
     void undo() {
       this->key(Rml::Input::KI_Z, CTRL);
     }
@@ -66,14 +60,10 @@ namespace {
     }
 
     float normalized(ModuleId module, const std::string& parameter, float value) const {
-      for (const ParameterDescriptor& descriptor : this->model().findModule(module)->descriptor->parameters) {
-        if (descriptor.key == parameter) {
-          return toNormalized(descriptor, value);
-        }
-      }
+      const ParameterDescriptor* descriptor = findByKey(this->model().findModule(module)->descriptor->parameters, parameter);
 
-      FAIL("Нет параметра " << parameter);
-      return 0.0f;
+      REQUIRE(descriptor);
+      return toNormalized(*descriptor, value);
     }
 
     size_t undoCount() const {
@@ -143,7 +133,7 @@ TEST_CASE_FIXTURE(UndoFixture, "Перенос группы вместе с за
 
   this->view->setFocused({ oscillator, filter });
 
-  const Rml::Vector2f title = this->center(this->block(filter)->QuerySelector(".block-title"));
+  const Rml::Vector2f title = this->center(this->blockTitle(filter));
 
   this->dragTo(title, title + Rml::Vector2f(40.0f, 30.0f));
   REQUIRE(this->offset(this->block(oscillator)).x == doctest::Approx(oscillatorBefore.x + 40.0f));

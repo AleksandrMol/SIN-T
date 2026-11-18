@@ -22,6 +22,11 @@ inline constexpr const char* CANVAS_ATTRIBUTE = "data-canvas";
  */
 float getUnitScale(Rml::Element* element);
 
+/**
+ * Центр рамки элемента в координатах окна, px
+ */
+Rml::Vector2f findCenter(Rml::Element* element);
+
 std::string readText(Rml::Element* element, const char* attribute);
 ModuleId readModule(Rml::Element* element);
 
