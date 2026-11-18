@@ -424,6 +424,22 @@ void EditorScene::addStepButton(Rml::Element* parent, ModuleId module, const std
 }
 
 /**
+ * Переключатель ступенчатого параметра (D-108, D-112): стрелки по краям, значение посередине
+ */
+Rml::Element* EditorScene::buildStepSelect(Rml::Element* parent, const ModuleInstance& module, const std::string& key, std::set<std::string>& placed) {
+  Rml::Element* select = addElement(parent, "div", "step-select");
+
+  if (const ParameterDescriptor* parameter = findByKey(module.descriptor->parameters, key)) {
+    this->addStepButton(select, module.id, key, -1, "‹");
+    this->buildField(select, module, *parameter, "", "", "field step-name");
+    this->addStepButton(select, module.id, key, 1, "›");
+    placed.insert(key);
+  }
+
+  return select;
+}
+
+/**
  * Лицевая сторона осциллятора, как на референсе (D-108): волна переключается стрелками, на экране поля высоты тона
  * (октава, полутоны, центы, плавный сдвиг) сверху и фазы снизу, под экраном ряд ручек, панорама и громкость отделены чертой.
  * Параметр, которому здесь не нашлось места, всё равно получает ручку в ряду ниже: так он не пропадёт из редактора
@@ -445,15 +461,10 @@ void EditorScene::buildOscillatorFace(Rml::Element* body, const ModuleInstance& 
     }
   };
 
-  body->SetClass("osc-face", true);
+  body->SetClass("module-face", true);
+  this->buildStepSelect(body, module, "wave", placed);
 
-  Rml::Element* select = addElement(body, "div", "wave-select");
-
-  this->addStepButton(select, module.id, "wave", -1, "‹");
-  addField(select, "wave", "", "", "field wave-name");
-  this->addStepButton(select, module.id, "wave", 1, "›");
-
-  Rml::Element* screen = addElement(body, "div", "osc-screen");
+  Rml::Element* screen = addElement(body, "div", "face-screen");
   Rml::Element* pitch = addElement(screen, "div", "field-row pitch-row");
 
   addField(pitch, "octave", "", "OCT", "field pitch-octave");
@@ -511,19 +522,6 @@ void EditorScene::buildFilterFace(Rml::Element* body, const ModuleInstance& modu
     return findByKey(module.descriptor->parameters, key);
   };
 
-  const auto addSelect = [&](Rml::Element* parent, const std::string& key) {
-    Rml::Element* select = addElement(parent, "div", "step-select");
-
-    if (const ParameterDescriptor* parameter = find(key)) {
-      this->addStepButton(select, module.id, key, -1, "‹");
-      this->buildField(select, module, *parameter, "", "", "field step-name");
-      this->addStepButton(select, module.id, key, 1, "›");
-      placed.insert(key);
-    }
-
-    return select;
-  };
-
   const auto addKnob = [&](Rml::Element* parent, const std::string& key) {
     if (const ParameterDescriptor* parameter = find(key)) {
       this->buildKnob(parent, module, *parameter);
@@ -532,13 +530,13 @@ void EditorScene::buildFilterFace(Rml::Element* body, const ModuleInstance& modu
   };
 
   body->SetClass("module-face", true);
-  addSelect(body, "filterType");
+  this->buildStepSelect(body, module, "filterType", placed);
 
   Rml::Element* screen = addElement(body, "div", "face-screen");
   auto* curve = dynamic_cast<FilterScreen*>(addElement(screen, "filter-screen", "filter-screen"));
 
   Rml::Element* options = addElement(body, "div", "filter-options");
-  Rml::Element* slope = addSelect(options, "slope");
+  Rml::Element* slope = this->buildStepSelect(options, module, "slope", placed);
 
   this->filterScreens.push_back({ curve, module.id, slope });
 

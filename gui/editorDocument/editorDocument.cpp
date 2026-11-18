@@ -198,19 +198,21 @@ R"RML(
   .block .button:active { decorator: plate(button-active 3rem none); }
 
   /*
-    Лицевая сторона осциллятора (D-108): волна переключается стрелками, на экране поля высоты тона сверху
-    и фазы снизу, под экраном ряд ручек. Поле работает как ручка: подпись и число не ловят мышь,
-    поэтому щелчок, колесо и провод модуляции попадают в само поле
+    Лицевая сторона модуля, общая у осциллятора (D-108) и фильтра (D-112): ступенчатый параметр переключается стрелками,
+    под переключателем экран, ниже ряд ручек. У осциллятора на экране поля высоты тона сверху и фазы снизу.
+    Поле работает как ручка: подпись и число не ловят мышь, поэтому щелчок, колесо и провод модуляции попадают в само поле
   */
-  .osc-face { flex-direction: column; flex-wrap: nowrap; padding: 6rem 6rem 2rem; }
-  .wave-select { display: flex; flex-direction: row; align-items: center; height: 20rem; margin-bottom: 4rem; }
+  .module-face { flex-direction: column; flex-wrap: nowrap; padding: 6rem 6rem 2rem; }
+  .step-select { display: flex; flex-direction: row; align-items: center; flex: 1 1 0rem; height: 20rem; }
+  .module-face > .step-select { flex: 0 0 auto; margin-bottom: 4rem; }
+  .step-select.is-hidden { visibility: hidden; }
   .step-button {
     flex: 0 0 20rem; height: 20rem; line-height: 18rem; text-align: center; font-size: 14rem;
     decorator: plate(button 2rem none); color: #aeb8c6; cursor: pointer;
   }
   .step-button:hover { decorator: plate(button-hover 2rem none); color: #ffffff; }
   .step-button:active { decorator: plate(button-active 2rem none); color: #ffffff; }
-  .osc-screen { padding: 3rem; decorator: plate(display 4rem none); }
+  .face-screen { padding: 3rem; decorator: plate(display 4rem none); }
   .field-row { display: flex; flex-direction: row; }
   .field {
     position: relative; display: flex; flex-direction: row; align-items: center; flex: 1 1 0rem;
@@ -220,10 +222,10 @@ R"RML(
   .field:last-child { margin-right: 0; }
   .field:hover { background-color: #ffffff16; }
   .field.legal { background-color: #f0923a38; }
-  /* Пластина рисуется поверх фона, поэтому наведение и подсветка цели провода у Wave — полупрозрачный слой над ней */
-  .field.wave-name { height: 20rem; margin: 0 4rem; background-color: #00000000; decorator: plate(display 3rem none); }
-  .field.wave-name:hover { decorator: linear-gradient(180deg, #ffffff10 0%, #ffffff10 100%), plate(display 3rem none); }
-  .field.wave-name.legal { decorator: linear-gradient(180deg, #f0923a38 0%, #f0923a38 100%), plate(display 3rem none); }
+  /* Пластина рисуется поверх фона, поэтому наведение и подсветка цели провода у переключателя — полупрозрачный слой над ней */
+  .field.step-name { height: 20rem; margin: 0 4rem; background-color: #00000000; decorator: plate(display 3rem none); }
+  .field.step-name:hover { decorator: linear-gradient(180deg, #ffffff10 0%, #ffffff10 100%), plate(display 3rem none); }
+  .field.step-name.legal { decorator: linear-gradient(180deg, #f0923a38 0%, #f0923a38 100%), plate(display 3rem none); }
   /* Четыре поля высоты тона в ряд: отступы меньше, ширины по самому длинному значению «-4», «-48», «-99.9», «-47.99» */
   .pitch-row .field { padding: 0 4rem; }
   .pitch-row .field-name { margin-right: 3rem; }
@@ -234,27 +236,18 @@ R"RML(
   .field-icon { flex: 0 0 auto; margin-right: 4rem; color: #7f8896; font-size: 13rem; pointer-events: none; }
   .field-name { flex: 0 0 auto; margin-right: 4rem; color: #7f8896; font-size: 9rem; font-weight: 600; white-space: nowrap; pointer-events: none; }
   .field-value { flex: 1 1 auto; text-align: right; color: #9fc4f5; font-size: 11rem; white-space: nowrap; overflow: hidden; pointer-events: none; }
-  .wave-name .field-value { text-align: center; }
+  .step-name .field-value { text-align: center; }
   .field .knob-mark { right: 2rem; top: 2rem; width: 4rem; height: 4rem; border-radius: 2rem; }
   .field .knob-mark.unexported { left: 2rem; right: auto; }
   .wave-screen { height: 60rem; margin: 3rem 0; }
   .knob-row { display: flex; flex-direction: row; justify-content: center; margin-top: 4rem; }
-  .osc-face .knob-cell { width: 46rem; }
+  .module-face .knob-cell { width: 46rem; }
   .knob-divider { width: 0; margin: 4rem 3rem 8rem; border-left: 1rem #0b0d10; border-right: 1rem #ffffff14; }
 
   /*
-    Лицевая сторона фильтра (D-112): тип и крутизна переключаются стрелками, как волна осциллятора,
-    Key track — кнопка с клавиатурой. Спрятанный переключатель крутизны место сохраняет: высота блока одна при любом типе
+    Фильтр (D-112): тип и крутизна переключаются стрелками, Key track — кнопка с клавиатурой.
+    Спрятанный переключатель крутизны место сохраняет: высота блока одна при любом типе
   */
-  .module-face { flex-direction: column; flex-wrap: nowrap; padding: 6rem 6rem 2rem; }
-  .step-select { display: flex; flex-direction: row; align-items: center; flex: 1 1 0rem; height: 20rem; }
-  .module-face > .step-select { flex: 0 0 auto; margin-bottom: 4rem; }
-  .step-select.is-hidden { visibility: hidden; }
-  .field.step-name { height: 20rem; margin: 0 4rem; background-color: #00000000; decorator: plate(display 3rem none); }
-  .field.step-name:hover { decorator: linear-gradient(180deg, #ffffff10 0%, #ffffff10 100%), plate(display 3rem none); }
-  .field.step-name.legal { decorator: linear-gradient(180deg, #f0923a38 0%, #f0923a38 100%), plate(display 3rem none); }
-  .step-name .field-value { text-align: center; }
-  .face-screen { padding: 3rem; decorator: plate(display 4rem none); }
   .filter-screen { height: 66rem; }
   .filter-options { display: flex; flex-direction: row; align-items: center; height: 20rem; margin-top: 4rem; }
   .toggle-button {
@@ -270,7 +263,6 @@ R"RML(
   .key-0 { left: 2rem; }
   .key-1 { left: 7rem; }
   .key-2 { left: 12rem; }
-  .module-face .knob-cell { width: 46rem; }
 
   /*
     Порт — гнездо в металле (D-100): оправа с фаской, свет сверху слева, внутри цветной сердечник.
