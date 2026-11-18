@@ -297,18 +297,16 @@ R"RML(
       radial-gradient(circle farthest-corner at 35% 30%, #eaffde 0%, #8ee07a 40%, #3f9233 100%) padding-box,
       port-bezel border-box;
   }
-  .port.input { left: -8dp; }
-  .port.output { right: -8dp; }
-  .port-label { position: absolute; right: 12dp; color: #f0923a; font-size: 10dp; font-weight: 600; pointer-events: none; }
+  /* Стороны и подписи есть только у портов блока, поэтому сразу в единицах холста (D-120) */
+  .port.input { left: -8rem; }
+  .port.output { right: -8rem; }
+  .port-label { position: absolute; right: 12rem; color: #f0923a; font-size: 10rem; font-weight: 600; pointer-events: none; }
   .source .port { right: 0; top: 3dp; }
   .block .port {
     width: 14rem; height: 14rem; border-width: 2rem; border-radius: 7rem;
     box-shadow: #000000 0rem 0rem 0rem 1rem, #00000090 0rem 2rem 3rem 1rem;
   }
   .block .port.modulation { border-radius: 3rem; }
-  .block .port.input { left: -8rem; }
-  .block .port.output { right: -8rem; }
-  .block .port-label { right: 12rem; font-size: 10rem; }
 
   #wire-remove {
     position: absolute; width: 20dp; height: 20dp; line-height: 19dp; text-align: center;
