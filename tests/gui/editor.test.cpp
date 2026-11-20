@@ -550,6 +550,7 @@ TEST_CASE_FIXTURE(EditorFixture, "При масштабе ручка крути�
   this->moveMouse(free);
   this->press(RIGHT_BUTTON);
   this->release(RIGHT_BUTTON);
+  this->clickMenu("Add");
   this->clickMenu("LFO");
   REQUIRE(this->model().getModules().size() == count + 1);
 
@@ -797,7 +798,7 @@ TEST_CASE_FIXTURE(EditorFixture, "Значение вводится числом
 
   CHECK(prompt->IsClassSet("hidden"));
 
-  this->click(this->knob(filter, "cutoff"), RIGHT_BUTTON);
+  this->promptValue(this->knob(filter, "cutoff"));
 
   CHECK_FALSE(prompt->IsClassSet("hidden"));
   CHECK(this->keyboardRequests > 0);
@@ -809,20 +810,20 @@ TEST_CASE_FIXTURE(EditorFixture, "Значение вводится числом
   CHECK(this->value(filter, "cutoff") == 440.0f);
   CHECK(prompt->IsClassSet("hidden"));
 
-  this->click(this->knob(oscillator, "wave"), RIGHT_BUTTON);
+  this->promptValue(this->knob(oscillator, "wave"));
   input->SetAttribute("value", "triangle");
   this->key(Rml::Input::KI_RETURN);
 
   CHECK(this->value(oscillator, "wave") == 4.0f);
 
-  this->click(this->knob(filter, "cutoff"), RIGHT_BUTTON);
+  this->promptValue(this->knob(filter, "cutoff"));
   input->SetAttribute("value", "много");
   this->click(this->get("[data-action=\"prompt-accept\"]"));
 
   CHECK(this->value(filter, "cutoff") == 440.0f);
   CHECK_FALSE(this->view->getMessage().empty());
 
-  this->click(this->knob(filter, "cutoff"), RIGHT_BUTTON);
+  this->promptValue(this->knob(filter, "cutoff"));
   input->SetAttribute("value", "5000");
   this->click(this->get("[data-action=\"prompt-cancel\"]"));
 
@@ -903,7 +904,7 @@ TEST_CASE_FIXTURE(EditorFixture, "Меню модулей подчиняется
     this->document->QuerySelectorAll(current, ".menu-item");
 
     return std::ranges::any_of(current, [&label](Rml::Element* item) {
-      return item->GetInnerRML() == label;
+      return item->GetAttribute<Rml::String>("data-label", "") == label;
     });
   };
 
@@ -927,6 +928,7 @@ TEST_CASE_FIXTURE(EditorFixture, "Правый клик по холсту доб
   this->moveMouse(point);
   this->press(RIGHT_BUTTON);
   this->release(RIGHT_BUTTON);
+  this->clickMenu("Add");
   this->clickMenu("Filter");
 
   const auto added = std::ranges::find_if(this->model().getModules(), [](const auto& entry) {
@@ -1301,7 +1303,7 @@ TEST_CASE_FIXTURE(EditorFixture, "Меню целей маршрута пока�
     this->document->QuerySelectorAll(items, ".menu-item");
 
     for (Rml::Element* item : items) {
-      labels.push_back(item->GetInnerRML());
+      labels.push_back(item->GetAttribute<Rml::String>("data-label", ""));
     }
 
     return labels;

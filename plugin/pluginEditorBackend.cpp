@@ -3,6 +3,18 @@
 #include "../engine/defaultPreset/defaultPreset.h"
 #include "../engine/preset/preset.h"
 
+namespace {
+  /**
+   * Буфер один на все экземпляры плагина в процессе хоста (D-124): модули переносятся между дорожками и пресетами.
+   * Как синглтон-сервис в приложении. Редакторы всех экземпляров живут на главном потоке, поэтому блокировка не нужна
+   */
+  std::string& sharedClipboard() {
+    static std::string text;
+
+    return text;
+  }
+}
+
 PluginEditorBackend::PluginEditorBackend(MyPluginInstance* instance) : instance(instance) {}
 
 const SynthModel& PluginEditorBackend::getModel() {
@@ -52,6 +64,14 @@ float PluginEditorBackend::getDefaultValue(ModuleId module, const ParameterDescr
   const ModuleInstance* loaded = this->instance->loadedModel->findModule(module);
 
   return loaded ? loaded->parameters.at(parameter.key) : parameter.defaultValue;
+}
+
+std::string PluginEditorBackend::getClipboard() {
+  return sharedClipboard();
+}
+
+void PluginEditorBackend::setClipboard(std::string text) {
+  sharedClipboard() = std::move(text);
 }
 
 bool PluginEditorBackend::isExported(ModuleId module, const std::string& parameter) {

@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "../moduleDescriptor/moduleDescriptor.h"
 
@@ -88,6 +89,18 @@ struct ModRoute {
 
 // Маршрут определяется парой источник и цель: повторный такой же модель не допускает
 using RouteKey = std::pair<ModSource, ModTarget>;
+
+/**
+ * Часть схемы для копирования и вставки (D-124, D-126). ID модулей прежние, вставка раздаёт новые.
+ * У модуля верхнего уровня владельца нет: его задаёт место вставки. Модули подграфа ссылаются на генератор из фрагмента
+ */
+struct ModelFragment {
+  std::vector<ModuleInstance> modules;
+  std::vector<Connection> connections; // Только между модулями фрагмента
+  std::vector<ModRoute> routes; // Цель во фрагменте, источник во фрагменте или снаружи
+
+  bool operator==(const ModelFragment&) const = default;
+};
 
 // Слот хоста без параметра
 constexpr uint32_t NO_PARAMETER = UINT32_MAX;

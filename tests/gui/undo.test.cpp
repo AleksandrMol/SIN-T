@@ -275,7 +275,7 @@ TEST_CASE_FIXTURE(UndoFixture, "Ctrl+Z не работает посреди пе
   CHECK(this->undoCount() == 2);
 
   // В поле ввода Ctrl+Z относится к тексту
-  this->click(this->knob(filter, "cutoff"), RIGHT_BUTTON);
+  this->promptValue(this->knob(filter, "cutoff"));
   REQUIRE_FALSE(this->get("#prompt")->IsClassSet("hidden"));
   this->undo();
   CHECK(this->undoCount() == 2);

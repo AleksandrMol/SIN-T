@@ -10,9 +10,16 @@
 #include <vector>
 
 /**
- * Пункт меню. Без действия это заголовок
+ * Пункт меню. Без действия это заголовок, если пункт не помечен неактивным
  */
-using MenuItems = std::vector<std::pair<std::string, std::function<void()>>>;
+struct MenuItem {
+  std::string label;
+  std::function<void()> action;
+  std::string shortcut = {}; // Подсказка справа: «Ctrl+C»
+  bool isDisabled = false; // Виден, но не нажимается: действие сейчас недоступно
+};
+
+using MenuItems = std::vector<MenuItem>;
 
 /**
  * Всё, что лежит поверх холста: всплывающее меню, ввод текста и сообщение об ошибке.

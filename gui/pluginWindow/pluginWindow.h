@@ -75,6 +75,11 @@ class PluginWindow {
      */
     void setFocused(const std::set<uint32_t>& modules);
 
+    /**
+     * ПКМ в точке окна, в пикселях экрана: кадр с меню по месту без DAW (D-117)
+     */
+    void rightClick(int x, int y);
+
   private:
     struct Implementation;
     std::unique_ptr<Implementation> implementation;

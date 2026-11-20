@@ -21,17 +21,28 @@ void EditorOverlays::showMenu(Rml::Vector2f position, MenuItems items) {
   clearChildren(this->popup);
   this->menuActions.clear();
 
-  for (auto& [label, action] : items) {
-    if (!action) {
-      addElement(this->popup, "div", "menu-heading", label);
+  for (MenuItem& entry : items) {
+    if (!entry.action && !entry.isDisabled) {
+      addElement(this->popup, "div", "menu-heading", entry.label);
       continue;
     }
 
-    Rml::Element* item = addElement(this->popup, "div", "menu-item", label);
+    Rml::Element* item = addElement(this->popup, "div", entry.isDisabled ? "menu-item disabled" : "menu-item", "");
+
+    item->SetAttribute("data-label", entry.label);
+    addElement(item, "span", "menu-label", entry.label);
+
+    if (!entry.shortcut.empty()) {
+      addElement(item, "span", "menu-shortcut", entry.shortcut);
+    }
+
+    if (entry.isDisabled) {
+      continue;
+    }
 
     item->SetAttribute("data-action", "menu");
     item->SetAttribute("data-item", (int)this->menuActions.size());
-    this->menuActions.push_back(std::move(action));
+    this->menuActions.push_back(std::move(entry.action));
   }
 
   // Меню не должно уходить за край окна: в нём может быть длинный список параметров

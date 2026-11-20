@@ -3,6 +3,7 @@
 #include <expected>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -105,7 +106,14 @@ class SynthModel {
     CommandResult execute(const AddRoute& command);
     CommandResult execute(const RemoveRoute& command);
     CommandResult execute(const SetRouteDepth& command);
+    CommandResult execute(const PasteModules& command);
 };
+
+/**
+ * Копия выделенных модулей (D-126): с подграфами генераторов, проводами и маршрутами между ними
+ * и маршрутами, входящими снаружи. Выход графа и макросы не копируются
+ */
+ModelFragment copyFragment(const SynthModel& model, const std::set<ModuleId>& selected);
 
 /**
  * Порядковый номер модуля среди модулей того же типа в том же графе

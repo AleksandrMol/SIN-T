@@ -59,6 +59,16 @@ struct SetRouteDepth {
   float depth;
 };
 
+/**
+ * Вставка части схемы (D-126, D-127). Проходит целиком или не проходит вовсе.
+ * Модули получают новые ID подряд по порядку фрагмента, результат — первый из них.
+ * Маршрут, источника которого нет или который запрещён правилами зон (D-004), отбрасывается
+ */
+struct PasteModules {
+  ModelFragment fragment;
+  std::optional<ModuleId> owner = std::nullopt; // Генератор, в подграф которого вставить
+};
+
 using Command = std::variant<
   AddModule,
   RemoveModule,
@@ -69,7 +79,8 @@ using Command = std::variant<
   SetModulePosition,
   AddRoute,
   RemoveRoute,
-  SetRouteDepth
+  SetRouteDepth,
+  PasteModules
 >;
 
 // Успех: ID созданного модуля, если команда его создала. Ошибка: текст причины

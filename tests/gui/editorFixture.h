@@ -318,13 +318,21 @@ struct EditorFixture {
     this->document->QuerySelectorAll(items, ".menu-item");
 
     for (Rml::Element* item : items) {
-      if (item->GetInnerRML() == label) {
+      if (item->GetAttribute<Rml::String>("data-label", "") == label) {
         this->click(item);
         return;
       }
     }
 
     FAIL("Нет пункта меню " << label);
+  }
+
+  /**
+   * Ввод значения числом: ПКМ по параметру и пункт меню (D-117)
+   */
+  void promptValue(Rml::Element* knob) {
+    this->click(knob, RIGHT_BUTTON);
+    this->clickMenu("Enter value...");
   }
 
   std::vector<SentEvent> drainHostEvents() {
