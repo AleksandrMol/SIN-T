@@ -285,17 +285,25 @@ struct PluginWindow::Implementation {
           this->editor->releaseKeys();
         }
         break;
+      // Нужен ли кадр после клавиши, решает редактор в update: зажатая клавиша повторяется десятки раз в секунду,
+      // а Space или неизвестная клавиша ничего на экране не меняют
       case PUGL_KEY_PRESS:
         this->context->ProcessKeyDown(this->findKey(event->key), toRmlModifiers(event->key.state));
-        break;
+        return PUGL_SUCCESS;
       case PUGL_KEY_RELEASE:
         this->context->ProcessKeyUp(this->findKey(event->key), toRmlModifiers(event->key.state));
-        break;
+        return PUGL_SUCCESS;
       case PUGL_TEXT:
         // Управляющие символы уже пришли как нажатие клавиши
         if (event->text.character >= 0x20 && event->text.character != 0x7F) {
           this->context->ProcessTextInput(Rml::String(event->text.string));
         }
+
+        // Текст меняет экран, только если его есть куда ввести: зажатый Space тоже присылает пробелы
+        if (Rml::Element* focused = this->context->GetFocusElement(); !focused || focused->GetTagName() != "input") {
+          return PUGL_SUCCESS;
+        }
+
         break;
       default:
         return PUGL_SUCCESS;

@@ -258,11 +258,11 @@ void EditorView::ProcessEvent(Rml::Event& event) {
       this->handleScroll(event);
       break;
     case Rml::EventId::Keydown:
-      this->handleKey(event);
-      break;
+      this->isViewChanged |= this->handleKey(event);
+      return;
     case Rml::EventId::Keyup:
-      this->handleKeyUp(event);
-      break;
+      this->isViewChanged |= this->handleKeyUp(event);
+      return;
     default:
       break;
   }
@@ -626,7 +626,7 @@ void EditorView::handleScroll(Rml::Event& event) {
   }
 }
 
-void EditorView::handleKey(Rml::Event& event) {
+bool EditorView::handleKey(Rml::Event& event) {
   const int key = event.GetParameter("key_identifier", 0);
   const bool isPromptOpen = this->overlays.isPromptOpen();
 
@@ -640,16 +640,16 @@ void EditorView::handleKey(Rml::Event& event) {
       this->selectWire(std::nullopt);
     }
 
-    return;
+    return true;
   }
 
-  // Остальные клавиши, пока открыт ввод, принадлежат ему
+  // Остальные клавиши, пока открыт ввод, принадлежат ему: текст в поле меняется
   if (isPromptOpen) {
     if (key == Rml::Input::KI_RETURN) {
       this->overlays.acceptPrompt();
     }
 
-    return;
+    return true;
   }
 
   // Посреди перетаскивания схема меняется под рукой: удаление и вставка ждут отпускания
@@ -660,16 +660,17 @@ void EditorView::handleKey(Rml::Event& event) {
       this->removeSelection();
     }
 
-    return;
+    return true;
   }
 
+  // Space только готовит сдвиг следующим нажатием мыши, на экране ничего не меняется
   if (key == Rml::Input::KI_SPACE) {
     this->camera.setSpaceHeld(true);
-    return;
+    return false;
   }
 
   if (event.GetParameter("ctrl_key", 0) == 0) {
-    return;
+    return false;
   }
 
   if (key == Rml::Input::KI_Z || key == Rml::Input::KI_Y) {
@@ -685,7 +686,7 @@ void EditorView::handleKey(Rml::Event& event) {
   } else if (key == Rml::Input::KI_OEM_MINUS || key == Rml::Input::KI_SUBTRACT) {
     this->zoomCanvas(-1);
   } else if (!isIdle) {
-    return;
+    return false;
   } else if (key == Rml::Input::KI_C) {
     this->copyModules(this->focus.get());
   } else if (key == Rml::Input::KI_V) {
@@ -697,15 +698,21 @@ void EditorView::handleKey(Rml::Event& event) {
   } else if (key == Rml::Input::KI_A) {
     // Ctrl+A открывает меню добавления, а не выделяет всё (D-117)
     this->showAddMenuAtMouse();
+  } else {
+    // Ctrl+G группирует, когда появится модуль группы (D-117)
+    return false;
   }
 
-  // Ctrl+G группирует, когда появится модуль группы (D-117)
+  return true;
 }
 
-void EditorView::handleKeyUp(Rml::Event& event) {
+bool EditorView::handleKeyUp(Rml::Event& event) {
   if (event.GetParameter("key_identifier", 0) == Rml::Input::KI_SPACE) {
     this->camera.setSpaceHeld(false);
   }
+
+  // Отпускание меняет только текст в поле ввода, если оно открыто
+  return this->overlays.isPromptOpen();
 }
 
 // /////////////
