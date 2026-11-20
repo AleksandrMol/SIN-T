@@ -23,6 +23,8 @@ class PluginEditorBackend final : public EditorBackend {
     bool redo() override;
     float getDefaultValue(ModuleId module, const ParameterDescriptor& parameter) override;
     bool isExported(ModuleId module, const std::string& parameter) override;
+    std::string getClipboard() override;
+    void setClipboard(std::string text) override;
     std::string getPresetName() override;
     std::vector<std::string> listPresets() override;
     std::expected<void, std::string> loadPreset(const std::string& name) override;

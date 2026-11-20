@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 #include <string_view>
 
@@ -419,6 +420,159 @@ CommandResult SynthModel::execute(const SetRouteDepth& command) {
   it->depth = std::clamp(command.depth, -1.0f, 1.0f);
 
   return std::nullopt;
+}
+
+CommandResult SynthModel::execute(const PasteModules& command) {
+  const ModelFragment& fragment = command.fragment;
+
+  if (fragment.modules.empty()) {
+    return std::unexpected("нечего вставлять");
+  }
+
+  if (command.owner) {
+    const ModuleInstance* owner = this->findModule(*command.owner);
+
+    if (!owner || owner->descriptor->role != MODULE_ROLE::GENERATOR) {
+      return std::unexpected(moduleLabel(*command.owner) + " не является генератором");
+    }
+  }
+
+  // Вставка собирается на копии: при любой ошибке текущая модель остаётся нетронутой
+  SynthModel next = *this;
+  const ModuleId first = next.nextId;
+  std::map<ModuleId, ModuleId> ids;
+  std::map<ModuleId, int> voiceOutputs; // Новый ID генератора и число выходов голоса в его подграфе
+
+  for (const ModuleInstance& module : fragment.modules) {
+    if (!ids.emplace(module.id, next.nextId++).second) {
+      return std::unexpected("ID " + std::to_string(module.id) + " повторяется");
+    }
+
+    if (module.descriptor->role == MODULE_ROLE::GENERATOR) {
+      voiceOutputs.emplace(ids.at(module.id), 0);
+    }
+  }
+
+  for (const ModuleInstance& module : fragment.modules) {
+    const MODULE_ROLE role = module.descriptor->role;
+    const bool isVoiceOutput = module.descriptor->type == VOICE_OUTPUT_DESCRIPTOR.type;
+    ModuleInstance pasted = module;
+
+    pasted.id = ids.at(module.id);
+
+    if (role == MODULE_ROLE::MACROS || (role == MODULE_ROLE::OUTPUT && (!module.owner || !isVoiceOutput))) {
+      return std::unexpected("выход графа и макросы не вставляются");
+    }
+
+    if (module.owner) {
+      const auto owner = ids.find(*module.owner);
+
+      if (owner == ids.end() || !voiceOutputs.contains(owner->second)) {
+        return std::unexpected("владелец модуля " + std::to_string(module.id) + " не является генератором");
+      }
+
+      pasted.owner = owner->second;
+
+      if (isVoiceOutput) {
+        voiceOutputs.at(owner->second)++;
+      }
+    } else {
+      pasted.owner = command.owner;
+    }
+
+    // Вложенные генераторы запрещены (D-004), а для остальных правила описаны в самом модуле
+    if (pasted.owner && !module.descriptor->isAllowedInPoly) {
+      return std::unexpected("тип \"" + module.descriptor->type + "\" недопустим в полифонической зоне");
+    }
+
+    next.modules.emplace(pasted.id, std::move(pasted));
+  }
+
+  for (const auto& [generator, count] : voiceOutputs) {
+    if (count != 1) {
+      return std::unexpected("у генератора должен быть один выход голоса");
+    }
+  }
+
+  for (const Connection& connection : fragment.connections) {
+    const auto from = ids.find(connection.fromModule);
+    const auto to = ids.find(connection.toModule);
+
+    if (from == ids.end() || to == ids.end()) {
+      return std::unexpected("соединение ведёт за пределы вставки");
+    }
+
+    const CommandResult result = next.execute(Connect{ { from->second, connection.fromPort, to->second, connection.toPort } });
+
+    if (!result) {
+      return result;
+    }
+  }
+
+  // Источник снаружи вставки остаётся прежним, если он есть и маршрут разрешён в новом месте (D-126, D-127)
+  for (const ModRoute& route : fragment.routes) {
+    const auto target = ids.find(route.target.module);
+    const auto source = ids.find(route.source.module);
+
+    if (target == ids.end()) {
+      continue;
+    }
+
+    (void)next.execute(AddRoute{ {
+      .source = { source == ids.end() ? route.source.module : source->second, route.source.output },
+      .target = { target->second, route.target.parameter },
+      .depth = route.depth,
+    } });
+  }
+
+  *this = std::move(next);
+
+  return first;
+}
+
+ModelFragment copyFragment(const SynthModel& model, const std::set<ModuleId>& selected) {
+  ModelFragment fragment;
+  std::set<ModuleId> copied;
+
+  for (const ModuleId id : selected) {
+    const ModuleInstance* module = model.findModule(id);
+
+    // Модуль подграфа выделенного генератора войдёт вместе с ним
+    if (!module || module->descriptor->role == MODULE_ROLE::OUTPUT || module->descriptor->role == MODULE_ROLE::MACROS
+      || (module->owner && selected.contains(*module->owner))) {
+      continue;
+    }
+
+    copied.insert(id);
+    fragment.modules.push_back(*module);
+    fragment.modules.back().owner.reset();
+
+    if (module->descriptor->role != MODULE_ROLE::GENERATOR) {
+      continue;
+    }
+
+    for (const auto& [childId, child] : model.getModules()) {
+      if (child.owner == id) {
+        copied.insert(childId);
+        fragment.modules.push_back(child);
+      }
+    }
+  }
+
+  for (const Connection& connection : model.getConnections()) {
+    if (copied.contains(connection.fromModule) && copied.contains(connection.toModule)) {
+      fragment.connections.push_back(connection);
+    }
+  }
+
+  // Порядок маршрутов сохраняется: от него зависит разрыв циклов модуляции (D-010)
+  for (const ModRoute& route : model.getRoutes()) {
+    if (copied.contains(route.target.module)) {
+      fragment.routes.push_back(route);
+    }
+  }
+
+  return fragment;
 }
 
 uint32_t findModuleNumber(const SynthModel& model, const ModuleInstance& module) {

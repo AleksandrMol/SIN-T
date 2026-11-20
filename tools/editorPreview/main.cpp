@@ -2,6 +2,7 @@
 // Запуск: sint_editor_preview <кадр.ppm> [--open] [--preset файл] [--scale 1.5] [--zoom шаги] [--resize ШxВ] [--hold секунды]
 // --zoom масштабирует холст на столько шагов Ctrl+= (отрицательные отдаляют)
 // --focus N ставит фокус на N первых модулей показанного графа
+// --right-click X,Y делает ПКМ в точке окна после остальных настроек: кадр с меню по месту
 // --hold держит окно открытым: за это время в него можно отправить события мыши снаружи
 // --bench БЛОКИxМАРШРУТЫ собирает большую схему и меряет путь от правки до готового кадра с настоящим OpenGL
 // Только для разработки, в плагин не входит.
@@ -16,6 +17,7 @@
 #include <fstream>
 #include <functional>
 #include <optional>
+#include <utility>
 #include <set>
 #include <sstream>
 #include <string>
@@ -75,6 +77,7 @@ int main(int argc, char** argv) {
   size_t benchBlocks = 0;
   size_t benchRoutes = 0;
   std::string presetPath;
+  std::optional<std::pair<int, int>> rightClick;
 
   for (int index = 2; index < argc; index++) {
     if (!std::strcmp(argv[index], "--open")) {
@@ -89,6 +92,13 @@ int main(int argc, char** argv) {
       zoomSteps = std::atoi(argv[++index]);
     } else if (!std::strcmp(argv[index], "--hold") && index + 1 < argc) {
       holdMilliseconds = (int)(std::atof(argv[++index]) * 1000.0);
+    } else if (!std::strcmp(argv[index], "--right-click") && index + 1 < argc) {
+      int x = 0;
+      int y = 0;
+
+      if (std::sscanf(argv[++index], "%d,%d", &x, &y) == 2) {
+        rightClick = { x, y };
+      }
     } else if (!std::strcmp(argv[index], "--resize") && index + 1 < argc) {
       std::sscanf(argv[++index], "%ux%u", &resizeWidth, &resizeHeight);
     } else if (!std::strcmp(argv[index], "--bench") && index + 1 < argc) {
@@ -204,6 +214,11 @@ int main(int argc, char** argv) {
     XResizeWindow(display, parent, resizeWidth, resizeHeight);
     XSync(display, False);
     gui->set_size(plugin, resizeWidth, resizeHeight);
+    pump(300);
+  }
+
+  if (rightClick) {
+    my_plugin_get_editor_window(instance).rightClick(rightClick->first, rightClick->second);
     pump(300);
   }
 

@@ -39,9 +39,20 @@ namespace {
     return { { "x", toJsonNumber(position.x) }, { "y", toJsonNumber(position.y) } };
   }
 
+  constexpr const char* FRAGMENT_KIND = "sint-fragment";
+
   json moduleToJson(const ModuleInstance& module) {
     if (module.isStub()) {
       json stub = json::parse(module.stubData);
+
+      // ID и владелец меняются у вставленной копии (D-126), у загруженной заглушки они те же, что в файле
+      stub["id"] = module.id;
+
+      if (module.owner) {
+        stub["owner"] = *module.owner;
+      } else {
+        stub.erase("owner");
+      }
 
       // Положение — единственное, что меняется у заглушки: блок можно передвинуть
       if (module.position) {
@@ -229,6 +240,80 @@ namespace {
     }
   }
 
+  json connectionToJson(const Connection& connection) {
+    return {
+      { "fromModule", connection.fromModule },
+      { "fromPort", connection.fromPort },
+      { "toModule", connection.toModule },
+      { "toPort", connection.toPort },
+    };
+  }
+
+  json routeToJson(const ModRoute& route) {
+    return {
+      { "source", { { "module", route.source.module }, { "output", route.source.output } } },
+      { "target", { { "module", route.target.module }, { "parameter", route.target.parameter } } },
+      { "depth", toJsonNumber(route.depth) },
+    };
+  }
+
+  std::optional<ModuleId> readOwner(const json& entry) {
+    return entry.contains("owner") ? std::optional<ModuleId>(readId(entry.at("owner"))) : std::nullopt;
+  }
+
+  ModulePosition readPosition(const json& entry) {
+    const json& position = entry.at("position");
+
+    return { position.at("x").get<float>(), position.at("y").get<float>() };
+  }
+
+  /**
+   * Модуль фрагмента. Значения проходят те же ограничения, что и у команды SetParameter
+   */
+  ModuleInstance readFragmentModule(const ModuleRegistry* registry, const json& entry, const json& file) {
+    const ModuleId id = readId(entry.at("id"));
+    const std::string type = entry.at("type").get<std::string>();
+    const uint32_t typeVersion = entry.at("typeVersion").get<uint32_t>();
+    const ModuleDescriptor* descriptor = registry->find(type);
+    ModuleInstance module = { .id = id, .descriptor = descriptor, .owner = readOwner(entry), .parameters = {} };
+
+    if (!descriptor || typeVersion > descriptor->typeVersion) {
+      module.stubDescriptor = buildStubDescriptor(id, type, file);
+      module.descriptor = module.stubDescriptor.get();
+      module.stubData = entry.dump();
+    }
+
+    const json* values = entry.contains("parameters") ? &entry.at("parameters") : nullptr;
+
+    if (values && !values->is_object()) {
+      throw PresetError("parameters должен быть объектом");
+    }
+
+    for (const ParameterDescriptor& parameter : module.descriptor->parameters) {
+      float value = parameter.defaultValue;
+
+      if (!module.isStub() && values && values->contains(parameter.key)) {
+        value = values->at(parameter.key).get<float>();
+
+        if (!std::isfinite(value)) {
+          throw PresetError("значение параметра не является числом");
+        }
+      }
+
+      module.parameters[parameter.key] = module.isStub() ? value : limitReal(parameter, value);
+    }
+
+    if (!module.isStub()) {
+      module.enabled = entry.value("enabled", true);
+    }
+
+    if (entry.contains("position")) {
+      module.position = readPosition(entry);
+    }
+
+    return module;
+  }
+
   void throwIfFailed(const CommandResult& result) {
     if (!result) {
       throw PresetError(result.error());
@@ -251,22 +336,13 @@ std::string saveModel(const SynthModel& model) {
 
   json connections = json::array();
   for (const Connection& connection : model.getConnections()) {
-    connections.push_back({
-      { "fromModule", connection.fromModule },
-      { "fromPort", connection.fromPort },
-      { "toModule", connection.toModule },
-      { "toPort", connection.toPort },
-    });
+    connections.push_back(connectionToJson(connection));
   }
   file["connections"] = std::move(connections);
 
   json routes = json::array();
   for (const ModRoute& route : model.getRoutes()) {
-    routes.push_back({
-      { "source", { { "module", route.source.module }, { "output", route.source.output } } },
-      { "target", { { "module", route.target.module }, { "parameter", route.target.parameter } } },
-      { "depth", toJsonNumber(route.depth) },
-    });
+    routes.push_back(routeToJson(route));
   }
   file["routes"] = std::move(routes);
 
@@ -292,9 +368,7 @@ std::expected<SynthModel, std::string> loadModel(const ModuleRegistry* registry,
       const ModuleId id = readId(entry.at("id"));
       const std::string type = entry.at("type").get<std::string>();
       const uint32_t typeVersion = entry.at("typeVersion").get<uint32_t>();
-      const std::optional<ModuleId> owner = entry.contains("owner")
-        ? std::optional<ModuleId>(readId(entry.at("owner")))
-        : std::nullopt;
+      const std::optional<ModuleId> owner = readOwner(entry);
 
       maxId = std::max(maxId, id);
 
@@ -347,12 +421,7 @@ std::expected<SynthModel, std::string> loadModel(const ModuleRegistry* registry,
     // Положение есть и у заглушек, поэтому читается отдельно от настроек (D-065)
     for (const json& entry : readArray(file, "modules")) {
       if (entry.contains("position")) {
-        const json& position = entry.at("position");
-
-        throwIfFailed(model.apply(SetModulePosition{
-          readId(entry.at("id")),
-          { position.at("x").get<float>(), position.at("y").get<float>() },
-        }));
+        throwIfFailed(model.apply(SetModulePosition{ readId(entry.at("id")), readPosition(entry) }));
       }
     }
 
@@ -395,5 +464,64 @@ std::expected<SynthModel, std::string> loadModel(const ModuleRegistry* registry,
     return std::unexpected(std::string("ошибка в пресете: ") + error.what());
   } catch (const json::exception& error) {
     return std::unexpected(std::string("ошибка в пресете: ") + error.what());
+  }
+}
+
+std::string saveFragment(const ModelFragment& fragment) {
+  json file = json::object();
+  file["version"] = CURRENT_PRESET_VERSION;
+  file["kind"] = FRAGMENT_KIND;
+
+  json modules = json::array();
+  for (const ModuleInstance& module : fragment.modules) {
+    modules.push_back(moduleToJson(module));
+  }
+  file["modules"] = std::move(modules);
+
+  json connections = json::array();
+  for (const Connection& connection : fragment.connections) {
+    connections.push_back(connectionToJson(connection));
+  }
+  file["connections"] = std::move(connections);
+
+  json routes = json::array();
+  for (const ModRoute& route : fragment.routes) {
+    routes.push_back(routeToJson(route));
+  }
+  file["routes"] = std::move(routes);
+
+  return file.dump(2);
+}
+
+std::expected<ModelFragment, std::string> loadFragment(const ModuleRegistry* registry, std::string_view text) {
+  try {
+    json file = json::parse(text.begin(), text.end());
+
+    if (!file.is_object() || file.value("kind", "") != FRAGMENT_KIND) {
+      throw PresetError("это не часть схемы SIN-T");
+    }
+
+    migrateFile(file);
+    migrateModules(file, registry);
+
+    ModelFragment fragment;
+
+    for (const json& entry : readArray(file, "modules")) {
+      fragment.modules.push_back(readFragmentModule(registry, entry, file));
+    }
+
+    for (const json& entry : readArray(file, "connections")) {
+      fragment.connections.push_back(readConnection(entry));
+    }
+
+    for (const json& entry : readArray(file, "routes")) {
+      fragment.routes.push_back(readRoute(entry));
+    }
+
+    return fragment;
+  } catch (const PresetError& error) {
+    return std::unexpected(std::string("ошибка в копии схемы: ") + error.what());
+  } catch (const json::exception& error) {
+    return std::unexpected(std::string("ошибка в копии схемы: ") + error.what());
   }
 }

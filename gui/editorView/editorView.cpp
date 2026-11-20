@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+
+#include "../../engine/preset/preset.h"
 
 #include "../elementTools/elementTools.h"
 #include "../graphLayout/graphLayout.h"
@@ -32,6 +35,10 @@ namespace {
 
   bool isModulator(const ModuleInstance& module) {
     return !module.descriptor->modOutputs.empty();
+  }
+
+  bool isFixedModule(const ModuleInstance& module) {
+    return module.descriptor->role == MODULE_ROLE::OUTPUT || module.descriptor->role == MODULE_ROLE::MACROS;
   }
 }
 
@@ -184,22 +191,24 @@ void EditorView::freezeLayout() {
   }
 }
 
+/**
+ * Стоит ли в этой точке блок показанного графа
+ */
+bool EditorView::isPositionTaken(ModulePosition position) const {
+  return std::ranges::any_of(this->backend.getModel().getModules(), [&position, this](const auto& entry) {
+    const ModuleInstance& module = entry.second;
+
+    return module.owner == this->graph
+      && module.position
+      && std::fabs(module.position->x - position.x) < 8.0f
+      && std::fabs(module.position->y - position.y) < 8.0f;
+  });
+}
+
 ModulePosition EditorView::findFreePosition(ModulePosition start) const {
-  const SynthModel& model = this->backend.getModel();
   ModulePosition position = start;
 
-  const auto isTaken = [&model, &position, this] {
-    return std::ranges::any_of(model.getModules(), [&position, this](const auto& entry) {
-      const ModuleInstance& module = entry.second;
-
-      return module.owner == this->graph
-        && module.position
-        && std::fabs(module.position->x - position.x) < 8.0f
-        && std::fabs(module.position->y - position.y) < 8.0f;
-    });
-  };
-
-  while (isTaken()) {
+  while (this->isPositionTaken(position)) {
     position.x += FREE_POSITION_STEP;
     position.y += FREE_POSITION_STEP;
   }
@@ -289,28 +298,34 @@ void EditorView::handleMouseDown(Rml::Event& event) {
     return;
   }
 
-  if (button != RIGHT_BUTTON) {
-    return;
+  if (button == RIGHT_BUTTON) {
+    this->handleRightClick(target, mouse);
   }
+}
 
-  if (isCanvas) {
-    const Rml::Vector2f offset = this->camera.toWorld(mouse);
-
-    this->showModuleMenu(mouse, { offset.x, offset.y });
-    return;
-  }
-
-  // Параметр можно ввести числом: мышью не всегда попасть в нужное значение
+void EditorView::handleRightClick(Rml::Element* target, Rml::Vector2f mouse) {
   if (Rml::Element* cell = findClosest(target, "data-parameter")) {
     if (const KnobView* view = this->scene.findKnobByCell(cell)) {
-      this->promptKnobValue(*view);
+      this->showParameterMenu(mouse, *view);
+      return;
     }
+  }
+
+  if (const std::optional<ModuleId> module = this->findBlockModule(target)) {
+    this->showModuleActions(mouse, *module);
+    return;
+  }
+
+  if (target == this->canvas || target == this->world) {
+    this->showCanvasMenu(mouse);
   }
 }
 
 void EditorView::handleMouseMove(Rml::Event& event) {
+  this->mouse = this->readMouse(event);
+
   if (this->camera.isPanning()) {
-    this->camera.movePan(this->readMouse(event));
+    this->camera.movePan(this->mouse);
   }
 }
 
@@ -632,8 +647,14 @@ void EditorView::handleKey(Rml::Event& event) {
     return;
   }
 
+  // Посреди перетаскивания схема меняется под рукой: удаление и вставка ждут отпускания
+  const bool isIdle = this->drag.kind == DRAG_KIND::NONE;
+
   if (key == Rml::Input::KI_DELETE || key == Rml::Input::KI_BACK) {
-    this->removeSelectedWire();
+    if (isIdle) {
+      this->removeSelection();
+    }
+
     return;
   }
 
@@ -658,7 +679,22 @@ void EditorView::handleKey(Rml::Event& event) {
     this->zoomCanvas(1);
   } else if (key == Rml::Input::KI_OEM_MINUS || key == Rml::Input::KI_SUBTRACT) {
     this->zoomCanvas(-1);
+  } else if (!isIdle) {
+    return;
+  } else if (key == Rml::Input::KI_C) {
+    this->copyModules(this->focus.get());
+  } else if (key == Rml::Input::KI_V) {
+    this->overlays.hideMenu();
+    this->pasteModules(this->getPastePoint());
+  } else if (key == Rml::Input::KI_D) {
+    // Ctrl+D удаляет, а не дублирует: так решил пользователь (D-117)
+    this->removeSelection();
+  } else if (key == Rml::Input::KI_A) {
+    // Ctrl+A открывает меню добавления, а не выделяет всё (D-117)
+    this->showAddMenuAtMouse();
   }
+
+  // Ctrl+G группирует, когда появится модуль группы (D-117)
 }
 
 void EditorView::handleKeyUp(Rml::Event& event) {
@@ -805,6 +841,14 @@ void EditorView::selectWire(std::optional<WireRef> wire) {
   this->wireRemove->SetClass("hidden", false);
 }
 
+void EditorView::removeSelection() {
+  if (this->selectedWire) {
+    this->removeSelectedWire();
+  } else {
+    this->removeModules(this->focus.get());
+  }
+}
+
 void EditorView::removeSelectedWire() {
   if (!this->selectedWire) {
     return;
@@ -928,6 +972,242 @@ void EditorView::showModuleMenu(Rml::Vector2f position, ModulePosition place) {
   }
 
   this->overlays.showMenu(position, std::move(items));
+}
+
+void EditorView::showCanvasMenu(Rml::Vector2f position) {
+  MenuItems items;
+
+  items.push_back({ "Add", [this, position] {
+    const Rml::Vector2f offset = this->camera.toWorld(position);
+
+    this->showModuleMenu(position, { offset.x, offset.y });
+  }, "Ctrl+A" });
+
+  if (auto paste = this->makePasteItem(position)) {
+    items.push_back(std::move(*paste));
+  }
+
+  this->overlays.showMenu(position, std::move(items));
+}
+
+/**
+ * Модуль в фокусе — действие над всеми в фокусе, иначе только над ним (D-117). ПКМ фокус не меняет
+ */
+void EditorView::showModuleActions(Rml::Vector2f position, ModuleId module) {
+  const ModuleInstance* instance = this->backend.getModel().findModule(module);
+
+  if (!instance) {
+    return;
+  }
+
+  const bool isGroup = this->focus.get().contains(module);
+  const std::set<ModuleId> modules = isGroup ? this->focus.get() : std::set<ModuleId>{ module };
+
+  // Выход графа не копируется и не удаляется: в фокусе с ним действия касаются остальных
+  const bool canEdit = std::ranges::any_of(modules, [this](ModuleId id) {
+    const ModuleInstance* found = this->backend.getModel().findModule(id);
+
+    return found && !isFixedModule(*found);
+  });
+
+  MenuItems items;
+
+  if (isGroup) {
+    items.push_back({ "Group", nullptr, "Ctrl+G", true });
+  }
+
+  items.push_back({ "Copy", [this, modules] { this->copyModules(modules); }, "Ctrl+C", !canEdit });
+
+  if (isGroup) {
+    if (auto paste = this->makePasteItem(position)) {
+      items.push_back(std::move(*paste));
+    }
+  }
+
+  items.push_back({ "Delete", [this, modules] { this->removeModules(modules); }, "Del", !canEdit });
+
+  this->overlays.showMenu(position, std::move(items));
+}
+
+/**
+ * Ввод числом нужен, когда мышью не попасть в значение. Сброс — к значению при загрузке (D-061)
+ */
+void EditorView::showParameterMenu(Rml::Vector2f position, const KnobView& view) {
+  const ModuleId module = view.module;
+  const ParameterDescriptor* parameter = view.parameter;
+  MenuItems items;
+
+  items.push_back({ parameter->name, nullptr });
+  items.push_back({ "Enter value...", [this, module, parameter] {
+    if (const KnobView* found = this->scene.findKnob(ModTarget{ module, parameter->key })) {
+      this->promptKnobValue(*found);
+    }
+  } });
+  items.push_back({ "Reset", [this, module, parameter] {
+    this->setParameterOnce(module, parameter->key, this->backend.getDefaultValue(module, *parameter));
+  }, "Double-click" });
+
+  this->overlays.showMenu(position, std::move(items));
+}
+
+std::optional<MenuItem> EditorView::makePasteItem(Rml::Vector2f position) {
+  const std::optional<ModelFragment> fragment = this->readClipboard();
+
+  if (!fragment) {
+    return std::nullopt;
+  }
+
+  const bool isAllowed = this->canPaste(*fragment);
+
+  return MenuItem{ "Paste", isAllowed ? std::function<void()>([this, position] { this->pasteModules(position); }) : nullptr, "Ctrl+V", !isAllowed };
+}
+
+void EditorView::showAddMenuAtMouse() {
+  const Rml::Vector2f point = this->getPastePoint();
+  const Rml::Vector2f offset = this->camera.toWorld(point);
+
+  this->showModuleMenu(point, { offset.x, offset.y });
+}
+
+bool EditorView::isOverCanvas(Rml::Vector2f point) const {
+  const Rml::Vector2f corner = this->canvas->GetAbsoluteOffset(Rml::BoxArea::Border);
+  const Rml::Vector2f size = this->canvas->GetBox().GetSize(Rml::BoxArea::Border);
+
+  return point.x >= corner.x && point.y >= corner.y && point.x < corner.x + size.x && point.y < corner.y + size.y;
+}
+
+Rml::Vector2f EditorView::getPastePoint() const {
+  return this->isOverCanvas(this->mouse) ? this->mouse : this->camera.getCenter();
+}
+
+// //////////////////////////////////
+// // Копирование, вставка, удаление //
+// //////////////////////////////////
+
+void EditorView::copyModules(const std::set<ModuleId>& modules) {
+  const SynthModel& model = this->backend.getModel();
+  ModelFragment fragment = copyFragment(model, modules);
+
+  if (fragment.modules.empty()) {
+    return;
+  }
+
+  // Блок, который ставит авторасстановка, копируется на том месте, где его видно
+  const auto layout = computeLayout(model, this->graph);
+
+  for (ModuleInstance& module : fragment.modules) {
+    if (!module.owner && !module.position) {
+      if (const auto found = layout.find(module.id); found != layout.end()) {
+        module.position = found->second;
+      }
+    }
+  }
+
+  this->backend.setClipboard(saveFragment(fragment));
+}
+
+std::optional<ModelFragment> EditorView::readClipboard() {
+  const std::string text = this->backend.getClipboard();
+
+  if (text.empty()) {
+    return std::nullopt;
+  }
+
+  auto fragment = loadFragment(&this->backend.getRegistry(), text);
+
+  if (!fragment || fragment->modules.empty()) {
+    return std::nullopt;
+  }
+
+  return std::move(*fragment);
+}
+
+bool EditorView::canPaste(const ModelFragment& fragment) const {
+  // Вложенные генераторы запрещены (D-004, D-127)
+  return !this->graph || std::ranges::all_of(fragment.modules, [](const ModuleInstance& module) {
+    return module.owner || module.descriptor->isAllowedInPoly;
+  });
+}
+
+void EditorView::pasteModules(Rml::Vector2f point) {
+  std::optional<ModelFragment> fragment = this->readClipboard();
+
+  if (!fragment || !this->canPaste(*fragment)) {
+    return;
+  }
+
+  // Левый верхний угол группы встаёт в точку, а если там уже лежит прошлая копия, группа сдвигается (D-125)
+  std::vector<ModulePosition*> placed;
+  ModulePosition corner = { std::numeric_limits<float>::max(), std::numeric_limits<float>::max() };
+
+  for (ModuleInstance& module : fragment->modules) {
+    if (!module.owner && module.position) {
+      placed.push_back(&*module.position);
+      corner = { std::min(corner.x, module.position->x), std::min(corner.y, module.position->y) };
+    }
+  }
+
+  const Rml::Vector2f world = this->camera.toWorld(point);
+  ModulePosition origin = { world.x, world.y };
+
+  const auto isOccupied = [&] {
+    return std::ranges::any_of(placed, [&](const ModulePosition* position) {
+      return this->isPositionTaken({ origin.x + position->x - corner.x, origin.y + position->y - corner.y });
+    });
+  };
+
+  while (isOccupied()) {
+    origin.x += FREE_POSITION_STEP;
+    origin.y += FREE_POSITION_STEP;
+  }
+
+  for (ModulePosition* position : placed) {
+    *position = { origin.x + position->x - corner.x, origin.y + position->y - corner.y };
+  }
+
+  const size_t count = fragment->modules.size();
+  CommandResult result;
+
+  {
+    // Запись авторасстановки и вставка — один шаг отмены
+    const ActionScope action(this->backend);
+
+    this->freezeLayout();
+    result = this->backend.apply(PasteModules{ std::move(*fragment), this->graph });
+  }
+
+  if (!result || !*result) {
+    this->report(result);
+    return;
+  }
+
+  // Новые ID идут подряд: фокус получают модули показанного графа, когда у них появятся блоки
+  std::set<ModuleId> pasted;
+
+  for (ModuleId id = **result; id < **result + (ModuleId)count; id++) {
+    const ModuleInstance* module = this->backend.getModel().findModule(id);
+
+    if (module && module->owner == this->graph) {
+      pasted.insert(id);
+    }
+  }
+
+  this->selectWire(std::nullopt);
+  this->update();
+  this->focus.set(std::move(pasted));
+}
+
+void EditorView::removeModules(const std::set<ModuleId>& modules) {
+  // Удаление группы — один шаг отмены (D-122). Выход графа остаётся
+  const ActionScope action(this->backend);
+
+  for (const ModuleId id : modules) {
+    const ModuleInstance* module = this->backend.getModel().findModule(id);
+
+    if (module && !isFixedModule(*module)) {
+      this->report(this->backend.apply(RemoveModule{ id }));
+    }
+  }
 }
 
 void EditorView::addModule(const std::string& type, ModulePosition place) {

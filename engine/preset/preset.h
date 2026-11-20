@@ -20,3 +20,14 @@ std::string saveModel(const SynthModel& model);
  * Вызывается только на главном потоке
  */
 std::expected<SynthModel, std::string> loadModel(const ModuleRegistry* registry, std::string_view text);
+
+/**
+ * Записывает часть схемы для буфера копирования (D-124): тот же формат, что у пресета, с пометкой kind
+ */
+std::string saveFragment(const ModelFragment& fragment);
+
+/**
+ * Читает часть схемы. Чужой текст и испорченный фрагмент дают ошибку.
+ * Неизвестный модуль становится заглушкой, как при загрузке пресета (D-021)
+ */
+std::expected<ModelFragment, std::string> loadFragment(const ModuleRegistry* registry, std::string_view text);

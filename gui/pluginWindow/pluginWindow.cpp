@@ -438,6 +438,15 @@ void PluginWindow::setFocused(const std::set<uint32_t>& modules) {
   }
 }
 
+void PluginWindow::rightClick(int x, int y) {
+  if (Rml::Context* context = this->implementation->context) {
+    context->ProcessMouseMove(x, y, 0);
+    context->ProcessMouseButtonDown(1, 0);
+    context->ProcessMouseButtonUp(1, 0);
+    this->implementation->isDirty = true;
+  }
+}
+
 void PluginWindow::zoomCanvas(int steps) {
   if (this->implementation->editor) {
     this->implementation->editor->zoomCanvas(steps);

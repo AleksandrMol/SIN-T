@@ -233,6 +233,7 @@ if(SINT_BUILD_TESTS)
     tests/oscillator.test.cpp
     tests/parameterDescriptor.test.cpp
     tests/parameters.test.cpp
+    tests/paste.test.cpp
     tests/polyphony.test.cpp
     tests/preset.test.cpp
     tests/presetLibrary.test.cpp
@@ -284,6 +285,7 @@ if(SINT_BUILD_TESTS)
       tests/gui/oscillatorFace.test.cpp
       tests/gui/metalTextures.test.cpp
       tests/gui/plateDecorator.test.cpp
+      tests/gui/actions.test.cpp
       tests/gui/undo.test.cpp
       tests/gui/viewUpdate.test.cpp
       tests/gui/waveScreen.test.cpp

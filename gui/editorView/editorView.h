@@ -147,6 +147,7 @@ class EditorView final : public Rml::EventListener {
 
     Drag drag;
     std::function<void()> requestKeyboard;
+    Rml::Vector2f mouse{}; // Последнее положение мыши: Ctrl+V и Ctrl+A работают под курсором (D-125)
 
     bool isPanGesture = false; // Нажатие ушло в сдвиг: клик по кнопке под мышью не срабатывает
     bool isSelectGesture = false; // Shift+ЛКМ только выделяет: ручки, кнопки и перенос не срабатывают (D-117)
@@ -155,9 +156,15 @@ class EditorView final : public Rml::EventListener {
 
     void rebuild();
     void freezeLayout();
+    bool isPositionTaken(ModulePosition position) const;
     ModulePosition findFreePosition(ModulePosition start) const;
 
     void handleMouseDown(Rml::Event& event);
+
+    /**
+     * ПКМ открывает меню по месту (D-117): параметр, модуль или пустой холст. Фокус не меняется
+     */
+    void handleRightClick(Rml::Element* target, Rml::Vector2f mouse);
     void focusOnPress(Rml::Element* target, bool isShift);
 
     /**
@@ -200,6 +207,46 @@ class EditorView final : public Rml::EventListener {
     void setDepthFromMouse(float mouseX);
 
     void showModuleMenu(Rml::Vector2f position, ModulePosition place);
+    void showCanvasMenu(Rml::Vector2f position);
+    void showModuleActions(Rml::Vector2f position, ModuleId module);
+    void showParameterMenu(Rml::Vector2f position, const KnobView& view);
+
+    /**
+     * Пункт Paste. Пусто, если вставлять нечего (D-117), неактивен, если сюда вставить нельзя (D-127)
+     */
+    std::optional<MenuItem> makePasteItem(Rml::Vector2f position);
+
+    /**
+     * Меню добавления модуля под курсором, если он над холстом, иначе в центре холста
+     */
+    void showAddMenuAtMouse();
+
+    bool isOverCanvas(Rml::Vector2f point) const;
+
+    /**
+     * Куда вставлять с клавиатуры (D-125): под курсор над холстом, иначе в центр видимой части
+     */
+    Rml::Vector2f getPastePoint() const;
+
+    void copyModules(const std::set<ModuleId>& modules);
+
+    /**
+     * Часть схемы из буфера. Пусто, если буфер пуст или в нём не схема
+     */
+    std::optional<ModelFragment> readClipboard();
+    bool canPaste(const ModelFragment& fragment) const;
+
+    /**
+     * Вставка одним шагом отмены (D-125–D-127): левый верхний угол группы в точку экрана point.
+     * Вставленные модули получают фокус
+     */
+    void pasteModules(Rml::Vector2f point);
+    void removeModules(const std::set<ModuleId>& modules);
+
+    /**
+     * Delete и Ctrl+D: выделенный провод, а если его нет, модули в фокусе. Провод и модули вместе не выделяются
+     */
+    void removeSelection();
     void showPresetMenu();
     void showRouteSourceMenu(Rml::Vector2f position);
     void showRouteTargetMenu(Rml::Vector2f position, ModSource source);

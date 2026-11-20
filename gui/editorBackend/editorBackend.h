@@ -62,6 +62,12 @@ class EditorBackend {
      */
     virtual bool isExported(ModuleId module, const std::string& parameter) = 0;
 
+    /**
+     * Буфер копирования модулей: текст части схемы (D-124). Пусто — копировать ещё нечего
+     */
+    virtual std::string getClipboard() = 0;
+    virtual void setClipboard(std::string text) = 0;
+
     virtual std::string getPresetName() = 0;
     virtual std::vector<std::string> listPresets() = 0;
     virtual std::expected<void, std::string> loadPreset(const std::string& name) = 0;

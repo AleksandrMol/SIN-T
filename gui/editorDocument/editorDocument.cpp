@@ -367,6 +367,13 @@ R"RML(
   }
   .menu-item { height: 24dp; line-height: 24dp; padding: 0 10dp; white-space: nowrap; border-radius: 3dp; cursor: pointer; }
   .menu-item:hover { background-color: #2a5ea8; color: #ffffff; }
+  .menu-item { display: flex; }
+  .menu-label { flex: 1 0 auto; }
+  .menu-shortcut { margin-left: 24dp; color: #7f8896; }
+  .menu-item:hover .menu-shortcut { color: #c8d4e6; }
+  .menu-item.disabled { color: #4c5361; cursor: default; }
+  .menu-item.disabled:hover { background-color: transparent; color: #4c5361; }
+  .menu-item.disabled .menu-shortcut { color: #3a404b; }
   .menu-heading { height: 22dp; line-height: 22dp; padding: 0 10dp; color: #7f8896; }
 
   #prompt {
