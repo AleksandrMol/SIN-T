@@ -286,6 +286,7 @@ if(SINT_BUILD_TESTS)
       tests/gui/metalTextures.test.cpp
       tests/gui/plateDecorator.test.cpp
       tests/gui/actions.test.cpp
+      tests/gui/matrix.test.cpp
       tests/gui/undo.test.cpp
       tests/gui/viewUpdate.test.cpp
       tests/gui/waveScreen.test.cpp

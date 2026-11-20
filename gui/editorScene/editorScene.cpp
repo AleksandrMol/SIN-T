@@ -47,6 +47,28 @@ namespace {
   }
 }
 
+std::vector<std::vector<ModRoute>> arrangeMatrix(const std::vector<ModRoute>& routes, const std::set<ModuleId>& focus) {
+  std::vector<std::vector<ModRoute>> groups;
+
+  for (const ModRoute& route : routes) {
+    if (!focus.empty() && !focus.contains(route.source.module) && !focus.contains(route.target.module)) {
+      continue;
+    }
+
+    const auto group = std::ranges::find_if(groups, [&route](const std::vector<ModRoute>& candidate) {
+      return candidate.front().source == route.source;
+    });
+
+    if (group == groups.end()) {
+      groups.push_back({ route });
+    } else {
+      group->push_back(route);
+    }
+  }
+
+  return groups;
+}
+
 EditorScene::EditorScene(Rml::ElementDocument* document, EditorBackend& backend)
   : backend(backend) {
   this->world = document->GetElementById("world");
@@ -54,6 +76,7 @@ EditorScene::EditorScene(Rml::ElementDocument* document, EditorBackend& backend)
   this->sources = document->GetElementById("sources");
   this->macroCells = document->GetElementById("macro-cells");
   this->matrixRows = document->GetElementById("matrix-rows");
+  this->matrixTitle = document->GetElementById("matrix-title");
   this->presetButton = document->GetElementById("preset-button");
   this->wires = dynamic_cast<WireLayer*>(document->GetElementById("wires"));
 }
@@ -720,43 +743,86 @@ std::string EditorScene::makeTargetLabel(const ModTarget& target) const {
   return parameter ? makeParameterName(model, module, *parameter) : target.parameter;
 }
 
+bool EditorScene::showMatrixFor(const std::set<ModuleId>& focus) {
+  if (focus == this->matrixFocus) {
+    return false;
+  }
+
+  this->matrixFocus = focus;
+  this->routes.clear();
+  this->buildMatrix();
+
+  for (RouteView& view : this->routes) {
+    this->refreshRoute(view);
+  }
+
+  return true;
+}
+
 void EditorScene::buildMatrix() {
   clearChildren(this->matrixRows);
 
   const auto& list = this->backend.getModel().getRoutes();
+  const std::vector<std::vector<ModRoute>> groups = arrangeMatrix(list, this->matrixFocus);
+  size_t shown = 0;
+
+  for (const auto& group : groups) {
+    shown += group.size();
+  }
+
+  // Часть маршрутов скрыта фокусом: это видно по заголовку, чтобы не казалось, что они пропали (D-129)
+  this->matrixTitle->SetInnerRML(shown == list.size()
+    ? std::string("Modulation matrix")
+    : "Modulation matrix · " + std::to_string(shown) + " of " + std::to_string(list.size()));
 
   if (list.empty()) {
     addElement(this->matrixRows, "div", "matrix-empty", "No routes. Drag an orange output onto a knob.");
     return;
   }
 
-  for (const ModRoute& route : list) {
-    // Источник, цель с глубиной и значение в своих ячейках, как на референсе D-093. Кнопка удаления — действие, а не данные, она вне ячеек
-    Rml::Element* row = addElement(this->matrixRows, "div", "route");
-    Rml::Element* source = addElement(row, "div", "route-cell route-source");
+  if (groups.empty()) {
+    addElement(this->matrixRows, "div", "matrix-empty", "No routes for the focused modules.");
+    return;
+  }
 
-    addElement(source, "div", "route-name", this->makeSourceLabel(route.source));
+  for (size_t index = 0; index < groups.size(); index++) {
+    // Источник одной ячейкой на всю группу, справа строки маршрутов (D-128)
+    Rml::Element* group = addElement(this->matrixRows, "div", index > 0 ? "route-group separated" : "route-group");
+    Rml::Element* source = addElement(group, "div", "route-cell route-source");
+    Rml::Element* rows = addElement(group, "div", "route-rows");
+
+    addElement(source, "div", "route-name", this->makeSourceLabel(groups[index].front().source));
     addElement(source, "div", "route-arrow", "›");
 
-    Rml::Element* target = addElement(row, "div", "route-cell route-target");
-
-    addElement(target, "div", "route-name", this->makeTargetLabel(route.target));
-
-    Rml::Element* slider = addElement(target, "div", "route-depth");
-
-    slider->SetAttribute("data-drag", "depth");
-
-    Rml::Element* fill = addElement(slider, "div", "route-fill");
-
-    addElement(slider, "div", "route-center");
-
-    Rml::Element* value = addElement(row, "div", "route-cell route-value");
-    Rml::Element* remove = addElement(row, "div", "block-button", "×");
-
-    remove->SetAttribute("data-action", "remove-route");
-
-    this->routes.push_back({ row, fill, value, { route.source, route.target } });
+    for (const ModRoute& route : groups[index]) {
+      this->buildRoute(rows, route, &route == &groups[index].back());
+    }
   }
+}
+
+/**
+ * Строка маршрута: цель с глубиной и значение в своих ячейках, как на референсе D-093. Кнопка удаления — действие, а не данные, она вне ячеек
+ */
+void EditorScene::buildRoute(Rml::Element* parent, const ModRoute& route, bool isLast) {
+  Rml::Element* row = addElement(parent, "div", isLast ? "route last" : "route");
+  Rml::Element* target = addElement(row, "div", "route-cell route-target");
+
+  addElement(target, "div", "route-name", this->makeTargetLabel(route.target));
+
+  Rml::Element* slider = addElement(target, "div", "route-depth");
+
+  slider->SetAttribute("data-drag", "depth");
+
+  Rml::Element* fill = addElement(slider, "div", "route-fill");
+
+  addElement(slider, "div", "route-center");
+
+  Rml::Element* value = addElement(row, "div", "route-cell route-value");
+  Rml::Element* remove = addElement(row, "div", "block-button", "×");
+
+  remove->SetAttribute("data-action", "remove-route");
+
+  this->routes.push_back({ row, fill, value, { route.source, route.target } });
 }
 
 void EditorScene::setBlockPosition(Rml::Element* block, ModulePosition position) {

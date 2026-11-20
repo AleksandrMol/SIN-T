@@ -60,6 +60,12 @@ struct ToggleView {
   const ParameterDescriptor* parameter;
 };
 
+/**
+ * Строки матрицы (D-128, D-129): маршруты, у которых источник или цель в фокусе (пустой фокус — все),
+ * по группам одного выхода источника. Группы по первому маршруту, внутри группы порядок модели
+ */
+std::vector<std::vector<ModRoute>> arrangeMatrix(const std::vector<ModRoute>& routes, const std::set<ModuleId>& focus);
+
 struct RouteView {
   Rml::Element* row;
   Rml::Element* fill;
@@ -105,6 +111,12 @@ class EditorScene final {
 
     void setBlockPosition(Rml::Element* block, ModulePosition position);
 
+    /**
+     * Матрица по фокусу (D-129): маршруты, у которых источник или цель в фокусе. Пусто — все.
+     * Перестраивает только матрицу и только если фокус изменился. Возвращает true, если перестроила
+     */
+    bool showMatrixFor(const std::set<ModuleId>& focus);
+
     std::string makeSourceLabel(const ModSource& source) const;
     std::string makeTargetLabel(const ModTarget& target) const;
 
@@ -116,6 +128,7 @@ class EditorScene final {
     Rml::Element* sources;
     Rml::Element* macroCells;
     Rml::Element* matrixRows;
+    Rml::Element* matrixTitle;
     Rml::Element* presetButton;
     WireLayer* wires;
 
@@ -131,6 +144,7 @@ class EditorScene final {
     std::map<ModuleId, Rml::Element*> blocks;
     std::vector<Rml::Element*> ports;
     std::vector<WireRef> wireRefs;
+    std::set<ModuleId> matrixFocus;
 
     void refreshKnob(KnobView& view);
     void refreshScreen(const ScreenView& view);
@@ -155,6 +169,7 @@ class EditorScene final {
     void buildWires();
     void buildMacros();
     void buildMatrix();
+    void buildRoute(Rml::Element* parent, const ModRoute& route, bool isLast);
 
     Rml::Element* findPort(ModuleId module, const std::string& port, bool isModulation, bool isInput) const;
     bool hasOffCanvasRoute(const ModuleInstance& target, const ParameterDescriptor& parameter) const;

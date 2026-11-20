@@ -127,6 +127,11 @@ bool EditorView::update() {
     isChanged = true;
   }
 
+  // Матрица идёт за фокусом (D-129). Пока тянут ползунок глубины, его строка должна остаться на месте
+  if (this->drag.kind != DRAG_KIND::DEPTH && this->scene.showMatrixFor(this->focus.get())) {
+    isChanged = true;
+  }
+
   const uint64_t revision = this->backend.getRevision();
 
   if (revision == this->seenRevision) {
