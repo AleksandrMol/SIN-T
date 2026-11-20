@@ -336,12 +336,21 @@ R"RML(
     Ширины не зависят от текста, иначе в узком окне столбцы в строках разъезжаются:
     источник и ползунок сужаются вместе с панелью, остальное место у цели
   */
+  /*
+    Группа — маршруты одного источника (D-128): имя источника одной высокой ячейкой слева, как объединённая ячейка таблицы.
+    Между группами тонкая линия
+  */
+  .route-group { display: flex; flex-direction: row; margin-bottom: 4dp; }
+  .route-group.separated { padding-top: 4dp; border-top: 1dp #2c313a; }
+  .route-group > .route-source { height: auto; align-items: flex-start; line-height: 28dp; }
+  .route-rows { display: flex; flex-direction: column; flex: 1 1 0dp; }
   .route { display: flex; flex-direction: row; align-items: center; height: 28dp; margin-bottom: 4dp; }
+  .route-rows > .route.last { margin-bottom: 0; }
   .route-cell { height: 100%; box-sizing: border-box; padding: 0 10dp; decorator: plate(display 3dp none); }
   .route-source, .route-target { display: flex; flex-direction: row; align-items: center; }
   .route-name { flex: 1 1 0dp; white-space: nowrap; overflow: hidden; }
   .route-source { flex: 0 0 auto; width: 26%; min-width: 100dp; max-width: 160dp; color: #f0923a; }
-  .route-arrow { position: relative; top: -1dp; flex: 0 0 auto; margin-left: 6dp; font-size: 16dp; color: #66768a; }
+  .route-arrow { position: relative; top: -1dp; line-height: 28dp; flex: 0 0 auto; margin-left: 6dp; font-size: 16dp; color: #66768a; }
   .route-target { flex: 1 1 0dp; margin-left: 4dp; }
   .route-depth {
     position: relative; flex: 0 0 auto; width: 40%; max-width: 160dp; height: 10dp; margin-left: 10dp;
@@ -437,7 +446,7 @@ R"RML(
     </div>
     <div id="matrix">
       <div id="matrix-header">
-        <div class="panel-title">Modulation matrix</div>
+        <div class="panel-title" id="matrix-title">Modulation matrix</div>
         <div class="gap"></div>
         <div class="button" data-action="add-route">+ Add route</div>
       </div>
