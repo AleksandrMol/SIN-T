@@ -1554,3 +1554,67 @@ TEST_CASE_FIXTURE(EditorFixture, "Высота блока для авторас�
   REQUIRE(this->view->getScene().getBlocks().size() == 2);
   checkHeights();
 }
+
+TEST_CASE_FIXTURE(EditorFixture, "Зажатый Space и клавиши без действия не просят кадр, клавиши с действием и ввод текста просят") {
+  this->frame();
+  REQUIRE_FALSE(this->view->update());
+
+  // Автоповтор X11: отпускание и нажатие десятки раз в секунду
+  for (int repeat = 0; repeat < 10; repeat++) {
+    this->context->ProcessKeyDown(Rml::Input::KI_SPACE, 0);
+    CHECK_FALSE(this->view->update());
+    this->context->ProcessKeyUp(Rml::Input::KI_SPACE, 0);
+    CHECK_FALSE(this->view->update());
+  }
+
+  this->context->ProcessKeyDown(Rml::Input::KI_F5, 0);
+  CHECK_FALSE(this->view->update());
+  this->context->ProcessKeyDown(Rml::Input::KI_G, Rml::Input::KM_CTRL);
+  CHECK_FALSE(this->view->update());
+
+  // Space после отпускания по-прежнему готовит сдвиг холста
+  Rml::Element* canvas = this->get("#canvas");
+  const Rml::Vector2f from = this->offset(canvas) + Rml::Vector2f(600.0f, 300.0f);
+  const Rml::Vector2f before = this->offset(this->blockTitle(this->findModule("generator")));
+
+  this->context->ProcessKeyDown(Rml::Input::KI_SPACE, 0);
+  this->dragTo(from, from + Rml::Vector2f(40.0f, 0.0f));
+  this->context->ProcessKeyUp(Rml::Input::KI_SPACE, 0);
+  this->frame();
+
+  CHECK(this->offset(this->blockTitle(this->findModule("generator"))).x == doctest::Approx(before.x + 40.0f));
+
+  this->context->ProcessKeyDown(Rml::Input::KI_ESCAPE, 0);
+  CHECK(this->view->update());
+
+  // В поле ввода любая клавиша меняет текст
+  this->openGenerator();
+  this->promptValue(this->knob(this->findModule("filter"), "cutoff"));
+  this->frame();
+  this->view->update();
+  this->context->ProcessKeyDown(Rml::Input::KI_BACK, 0);
+  CHECK(this->view->update());
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Перенос блока меняет модель и проект, но не таблицу слотов") {
+  const ModuleId generator = this->findModule("generator");
+  const uint64_t revision = this->instance->modelRevision;
+  const int dirty = this->dirtyMarks;
+  const SlotTable slots = this->instance->slots;
+
+  this->apply(SetModulePosition{ generator, { 321.0f, 123.0f } });
+
+  CHECK(this->instance->modelRevision == revision + 1);
+  CHECK(this->dirtyMarks == dirty + 1);
+  CHECK(this->instance->slots == slots);
+  CHECK(this->model().findModule(generator)->position == ModulePosition{ 321.0f, 123.0f });
+
+  // Вид догоняет модель: блок стоит на новом месте
+  const Rml::Vector2f world = this->offset(this->get("#world"));
+
+  CHECK(this->offset(this->block(generator)).x - world.x == doctest::Approx(321.0f).epsilon(0.01));
+
+  // Следующая правка схемы доходит до движка как обычно
+  this->apply(AddModule{ "lfo" });
+  CHECK(this->instance->slots.findSlot(this->findModule("lfo"), "rate").has_value());
+}

@@ -186,8 +186,11 @@ class EditorView final : public Rml::EventListener {
     void handleDrop(Rml::Event& event);
     void handleDragEnd();
     void handleScroll(Rml::Event& event);
-    void handleKey(Rml::Event& event);
-    void handleKeyUp(Rml::Event& event);
+    /**
+     * Клавиши возвращают true, если что-то могло измениться на экране: иначе кадр не нужен
+     */
+    bool handleKey(Rml::Event& event);
+    bool handleKeyUp(Rml::Event& event);
     void runAction(const std::string& action, Rml::Element* element);
 
     void startWireDrag(Rml::Element* element);
