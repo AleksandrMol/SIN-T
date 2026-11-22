@@ -68,6 +68,7 @@ add_library(sint_engine STATIC
   engine/filter/filterProcessor.cpp
   engine/generator/generatorProcessor.cpp
   engine/lfo/lfoProcessor.cpp
+  engine/timeScale/timeScale.cpp
   engine/macros/macrosProcessor.cpp
   engine/modulationCompiler/modulationCompiler.cpp
   engine/modulationPlan/modulationPlan.cpp
@@ -241,6 +242,7 @@ if(SINT_BUILD_TESTS)
     tests/random.test.cpp
     tests/slotTable.test.cpp
     tests/synthModel.test.cpp
+    tests/timeScale.test.cpp
     tests/tools.test.cpp
     tests/undoHistory.test.cpp
     tests/voicePool.test.cpp

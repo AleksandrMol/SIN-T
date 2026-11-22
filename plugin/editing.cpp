@@ -91,6 +91,13 @@ namespace {
       return;
     }
 
+    if (const auto* sync = std::get_if<SetTimeSync>(&command)) {
+      instance->engine.applyModel(*instance->model);
+      my_plug_post_time_values(instance, sync->module, sync->parameter);
+
+      return;
+    }
+
     // Положение блока не влияет ни на слоты, ни на звук. Перенос группы — команда на каждый блок,
     // и каждая иначе сверяла бы таблицу слотов и копировала модель в движок. Движок получит новые
     // положения со следующей правкой, для звука они не нужны
@@ -157,14 +164,48 @@ void my_plug_request_host_events(MyPluginInstance *instance) {
   }
 }
 
+Command my_plug_convert_time_sync(const MyPluginInstance *instance, const SetParameter& command) {
+  const ModuleInstance* module = instance->model->findModule(command.module);
+
+  if (!module || module->isStub() || !isTimeSyncSwitch(*module->descriptor, command.parameter)) {
+    return command;
+  }
+
+  return SetTimeSync{ command.module, command.parameter, command.value, instance->hostTempo.load(std::memory_order_relaxed) };
+}
+
+void my_plug_post_time_values(MyPluginInstance *instance, ModuleId module, const std::string& syncKey) {
+  const ModuleInstance* instanceModule = instance->model->findModule(module);
+
+  if (!instanceModule) {
+    return;
+  }
+
+  postValue(instance, { module, syncKey, 0.0f });
+
+  for (const ParameterDescriptor& parameter : instanceModule->descriptor->parameters) {
+    if (parameter.timeScale && parameter.timeScale->syncKey == syncKey) {
+      postValue(instance, { module, parameter.key, 0.0f });
+    }
+  }
+
+  // Смысл значений сменился: секунды стали ступенями или наоборот
+  if (instance->hostParams) {
+    instance->hostParams->rescan(instance->host, CLAP_PARAM_RESCAN_TEXT);
+  }
+}
+
 CommandResult my_plug_apply_command(MyPluginInstance *instance, const Command& command) {
   // Команда вне открытого шага — сама себе шаг отмены
   my_plug_begin_step(instance);
 
-  const CommandResult result = instance->model->apply(command);
+  // Переключатель BPM/ms переводит время под темп хоста, откуда бы ни пришла правка (D-141)
+  const auto* parameter = std::get_if<SetParameter>(&command);
+  const Command change = parameter ? my_plug_convert_time_sync(instance, *parameter) : command;
+  const CommandResult result = instance->model->apply(change);
 
   if (result) {
-    applyChange(instance, command);
+    applyChange(instance, change);
   }
 
   my_plug_end_step(instance);

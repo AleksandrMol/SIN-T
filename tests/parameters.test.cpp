@@ -20,6 +20,7 @@
 #include <nlohmann/json.hpp>
 
 #include "../clap/clap.h"
+#include "./envTime.h"
 #include "../engine/defaultPreset/defaultPreset.h"
 #include "../engine/moduleCatalog/moduleCatalog.h"
 #include "../engine/preset/preset.h"
@@ -636,6 +637,74 @@ TEST_CASE("Значение слота как текст: реальные ед�
       }
     }
   }
+}
+
+TEST_CASE("Переключатель BPM/ms из редактора переводит время ENV по темпу хоста и сообщает хосту (D-141)") {
+  ParamsFixture fixture;
+  const ModuleId env = fixture.findModule("env");
+  const clap_id attack = fixture.findSlot("G1 ENV 1 Attack");
+  const clap_id sync = fixture.findSlot("G1 ENV 1 Time sync");
+  const auto text = [&fixture](clap_id slot) {
+    char buffer[64];
+
+    REQUIRE(fixture.params->value_to_text(fixture.plugin, slot, fixture.value(slot), buffer, sizeof(buffer)));
+
+    return std::string(buffer);
+  };
+
+  fixture.apply(SetParameter{ env, "attack", envTime("attack", 0.26f) });
+  CHECK(text(attack) == "0.260 s");
+
+  fixture.instance()->hostTempo = 60.0f;
+  fixture.rescans.clear();
+  fixture.sentEvents.clear();
+  fixture.apply(SetParameter{ env, "sync", 1.0f });
+
+  // 260 мс при 60 BPM ближе всего к 1/16 (250 мс)
+  CHECK(text(attack) == "1/16");
+  CHECK(std::ranges::contains(fixture.rescans, CLAP_PARAM_RESCAN_TEXT));
+
+  double parsed = 0.0;
+
+  REQUIRE(fixture.params->text_to_value(fixture.plugin, attack, "1/4T", &parsed));
+  CHECK(parsed == doctest::Approx(envStep("attack", "1/4T")));
+  CHECK_FALSE(fixture.params->text_to_value(fixture.plugin, attack, "0.5 s", &parsed));
+
+  // Хост узнаёт новые значения и переключателя, и времени
+  fixture.flush({});
+
+  const auto isSent = [&fixture](clap_id slot) {
+    return std::ranges::any_of(fixture.sentEvents, [slot](const SentEvent& event) {
+      return event.type == CLAP_EVENT_PARAM_VALUE && event.slot == slot;
+    });
+  };
+
+  CHECK(isSent(sync));
+  CHECK(isSent(attack));
+  CHECK(fixture.value(attack) == doctest::Approx(envStep("attack", "1/16")));
+
+  // Отмена возвращает точное время, а не округлённое до ступени
+  REQUIRE(my_plug_undo(fixture.instance()));
+  CHECK(text(attack) == "0.260 s");
+}
+
+TEST_CASE("Автоматизация переключателя BPM/ms тоже переводит время (D-141)") {
+  ParamsFixture fixture;
+  const ModuleId env = fixture.findModule("env");
+  const clap_id sync = fixture.findSlot("G1 ENV 1 Time sync");
+  const clap_id decay = fixture.findSlot("G1 ENV 1 Decay");
+
+  fixture.apply(SetParameter{ env, "decay", envTime("decay", 1.0f) });
+
+  const clap_event_param_value_t value = makeValue(sync, 1.0);
+
+  fixture.flush({ &value.header });
+  fixture.mainThread();
+
+  char buffer[64];
+
+  REQUIRE(fixture.params->value_to_text(fixture.plugin, decay, fixture.value(decay), buffer, sizeof(buffer)));
+  CHECK(std::string(buffer) == "1/2");
 }
 
 TEST_CASE("Автоматизация меняет звук, плавно и без щелчка (ТЗ §10, D-025)") {
@@ -1314,6 +1383,7 @@ TEST_CASE("Автоматизация во время правок главно�
   const std::string second = buildTwoOscillatorPreset();
   const clap_id cutoff = fixture.findSlot("G1 Filter 1 Cutoff");
   const clap_id polyphony = fixture.findSlot("G1 Polyphony");
+  const clap_id envSync = fixture.findSlot("G1 ENV 1 Time sync"); // Перевод времени читает темп из аудиопотока (D-141)
 
   fixture.start();
 
@@ -1327,17 +1397,17 @@ TEST_CASE("Автоматизация во время правок главно�
     std::vector<float> left(128);
     std::vector<float> right(128);
     float* channels[2] = { left.data(), right.data() };
-    std::array<clap_event_param_value_t, 4> values;
-    std::array<const clap_event_header_t*, 5> events;
+    std::array<clap_event_param_value_t, 5> values;
+    std::array<const clap_event_header_t*, 6> events;
     clap_event_note_t note = makeNote(CLAP_EVENT_NOTE_ON, 60);
 
     const clap_input_events_t input = {
       .ctx = &events,
       .size = [](const clap_input_events_t* list) {
-        return (uint32_t)((std::array<const clap_event_header_t*, 5>*)list->ctx)->size();
+        return (uint32_t)((std::array<const clap_event_header_t*, 6>*)list->ctx)->size();
       },
       .get = [](const clap_input_events_t* list, uint32_t index) {
-        return (*(std::array<const clap_event_header_t*, 5>*)list->ctx)[index];
+        return (*(std::array<const clap_event_header_t*, 6>*)list->ctx)[index];
       },
     };
 
@@ -1345,11 +1415,18 @@ TEST_CASE("Автоматизация во время правок главно�
     output.data32 = channels;
     output.channel_count = 2;
 
+    // Автоматизация переключателя BPM/ms возвращает хосту переведённое время (D-141)
+    const clap_output_events_t outputEvents = {
+      .ctx = nullptr,
+      .try_push = [](const clap_output_events_t*, const clap_event_header_t*) { return true; },
+    };
+
     clap_process_t process{};
     process.frames_count = 128;
     process.audio_outputs = &output;
     process.audio_outputs_count = 1;
     process.in_events = &input;
+    process.out_events = &outputEvents;
 
     const size_t before = getThreadMemoryOperations();
 
@@ -1360,6 +1437,7 @@ TEST_CASE("Автоматизация во время правок главно�
       values[1] = makeValue(polyphony, position);
       values[2] = makeValue(0, position);
       values[3] = makeValue(random() % SLOT_COUNT, position);
+      values[4] = makeValue(envSync, (double)(random() % 2));
 
       for (size_t index = 0; index < values.size(); index++) {
         events[index] = &values[index].header;
@@ -1367,7 +1445,7 @@ TEST_CASE("Автоматизация во время правок главно�
 
       note.header.type = random() % 3 == 0 ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF;
       note.key = (int16_t)(48 + random() % 24);
-      events[4] = &note.header;
+      events[5] = &note.header;
 
       fixture.plugin->process(fixture.plugin, &process);
 

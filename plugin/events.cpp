@@ -58,7 +58,10 @@ namespace {
 void my_plug_apply_transport(MyPluginInstance *instance, const clap_event_transport_t *transport) {
   const bool hasTempo = transport && (transport->flags & CLAP_TRANSPORT_HAS_TEMPO);
 
-  instance->engine.setTempo(hasTempo ? (float)transport->tempo : DEFAULT_TEMPO);
+  const float tempo = hasTempo ? (float)transport->tempo : DEFAULT_TEMPO;
+
+  instance->engine.setTempo(tempo);
+  instance->hostTempo.store(tempo, std::memory_order_relaxed);
 }
 
 /**

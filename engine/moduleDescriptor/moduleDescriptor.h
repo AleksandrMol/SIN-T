@@ -77,6 +77,16 @@ struct ModuleDescriptor {
 std::expected<void, std::string> validateModule(const ModuleDescriptor& module);
 
 /**
+ * Режим BPM у времени с TimeScale по значениям его модуля (D-138). У остальных параметров false
+ */
+bool isTimeSynced(const ParameterDescriptor& parameter, const ParameterValues& values);
+
+/**
+ * Переключатель BPM/ms: от него зависит смысл времени других параметров модуля (D-140)
+ */
+bool isTimeSyncSwitch(const ModuleDescriptor& module, std::string_view key);
+
+/**
  * Порт, выход модуляции или параметр описания по постоянному ключу. Пусто, если такого нет
  */
 template <typename T>

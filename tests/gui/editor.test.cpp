@@ -1618,3 +1618,32 @@ TEST_CASE_FIXTURE(EditorFixture, "Перенос блока меняет мод�
   this->apply(AddModule{ "lfo" });
   CHECK(this->instance->slots.findSlot(this->findModule("lfo"), "rate").has_value());
 }
+
+TEST_CASE_FIXTURE(EditorFixture, "В режиме BPM ручки времени ENV подписаны долями такта (D-138, D-140)") {
+  this->openGenerator();
+
+  const ModuleId env = this->findModule("env");
+  const auto shown = [this, env](const std::string& parameter) {
+    for (const KnobView& knob : this->view->getScene().getKnobs()) {
+      if (knob.module == env && knob.parameter->key == parameter) {
+        return knob.shownText;
+      }
+    }
+
+    FAIL("Нет ручки " << parameter);
+    return std::string();
+  };
+
+  CHECK(shown("decay") == "0.300 s");
+  CHECK(shown("hold") == "0.000 s");
+
+  this->instance->hostTempo = 120.0f;
+  this->apply(SetParameter{ env, "sync", 1.0f });
+
+  // Все времена переведены в ближайшие доли по отношению длительностей: 5 мс ближе к 1/128T (10,4 мс), чем к «0» (1 мс)
+  CHECK(shown("attack") == "1/128T");
+  CHECK(shown("hold") == "0");
+  CHECK(shown("decay") == "1/4T");
+  CHECK(shown("release") == "1/16D");
+  CHECK(shown("sync") == "BPM");
+}

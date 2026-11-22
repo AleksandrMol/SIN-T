@@ -16,6 +16,19 @@ namespace {
   }
 
   /**
+   * Время слота в режиме BPM: текст значения тогда — ступень, а не секунды (D-140)
+   */
+  bool isSlotSynced(const MyPluginInstance *instance, const SlotInfo* slot) {
+    if (!slot || !slot->descriptor->timeScale) {
+      return false;
+    }
+
+    const ModuleInstance* module = instance->model->findModule(slot->target.module);
+
+    return module && isTimeSynced(*slot->descriptor, module->parameters);
+  }
+
+  /**
    * Значение по умолчанию (D-061). Модуля, созданного в редакторе, в загруженной модели нет
    */
   float readDefault(const MyPluginInstance* instance, const SlotInfo& info) {
@@ -85,7 +98,7 @@ namespace {
 
     const SlotInfo* slot = instance->slots.find(param_id);
     const std::string text = slot
-      ? formatParameter(*slot->descriptor, toReal(*slot->descriptor, (float)value))
+      ? formatParameter(*slot->descriptor, toReal(*slot->descriptor, (float)value), isSlotSynced(instance, slot))
       : std::to_string(value);
 
     snprintf(out_buffer, out_buffer_capacity, "%s", text.c_str());
@@ -115,7 +128,7 @@ namespace {
 
     const SlotInfo* slot = instance->slots.find(param_id);
     const ParameterDescriptor& descriptor = slot ? *slot->descriptor : FREE_SLOT;
-    const auto real = parseParameter(descriptor, param_value_text);
+    const auto real = parseParameter(descriptor, param_value_text, isSlotSynced(instance, slot));
 
     if (!real) {
       return false;
@@ -228,14 +241,20 @@ void my_plug_sync_slot_values(MyPluginInstance *instance) {
     }
 
     const SetParameter command = { slot->target.module, slot->descriptor->key, toReal(*slot->descriptor, value) };
+    const Command change = my_plug_convert_time_sync(instance, command);
 
-    if (!instance->model->apply(command)) {
+    if (!instance->model->apply(change)) {
       return;
     }
 
     instance->modelRevision++;
 
-    if (slot->descriptor->isStructural || !instance->isActive) {
+    // Время зависимых параметров переведено в другой режим: звуку нужна вся модель, хосту новые значения и текст
+    if (std::holds_alternative<SetTimeSync>(change)) {
+      instance->engine.acknowledgeParameter(command);
+      my_plug_post_time_values(instance, command.module, command.parameter);
+      isPlanNeeded = true;
+    } else if (slot->descriptor->isStructural || !instance->isActive) {
       isPlanNeeded = true;
     } else {
       instance->engine.acknowledgeParameter(command);

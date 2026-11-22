@@ -6,6 +6,7 @@
 
 #include "../engine/builtinModules/builtinModules.h"
 #include "../engine/env/envProcessor.h"
+#include "./envTime.h"
 #include "../engine/lfo/lfoProcessor.h"
 
 namespace {
@@ -19,6 +20,7 @@ namespace {
     EnvProcessor env;
     std::vector<ParameterRamp> parameters;
     VoiceContext context = { REFERENCE_PITCH, 1.0f, 0.0f, true, true };
+    float tempo = 120.0f;
 
     EnvFixture() {
       this->env.prepare(SAMPLE_RATE);
@@ -26,14 +28,42 @@ namespace {
       this->env.reset();
     }
 
-    void setParameters(float attack, float decay, float sustain, float release) {
-      this->parameters = { { attack, attack }, { decay, decay }, { sustain, sustain }, { release, release }, {}, {}, {} };
+    /**
+     * Времена в секундах режима ms
+     */
+    void setParameters(float attack, float decay, float sustain, float release, float hold = 0.0f) {
+      const auto ramp = [](float value) {
+        return ParameterRamp{ value, value };
+      };
+
+      this->parameters = {
+        ramp(envTime("attack", attack)),
+        ramp(envTime("hold", hold)),
+        ramp(envTime("decay", decay)),
+        ramp(sustain),
+        ramp(envTime("release", release)),
+        {},
+        {},
+        {},
+        {},
+      };
     }
 
     void setCurves(float attack, float decay, float release) {
-      this->parameters[4] = { attack, attack };
-      this->parameters[5] = { decay, decay };
-      this->parameters[6] = { release, release };
+      this->parameters[5] = { attack, attack };
+      this->parameters[6] = { decay, decay };
+      this->parameters[7] = { release, release };
+    }
+
+    /**
+     * Режим BPM: времена — положения ручек, ступени задаёт вызывающий
+     */
+    void setSynced(float attack, float hold, float decay, float release) {
+      this->parameters[0] = { attack, attack };
+      this->parameters[1] = { hold, hold };
+      this->parameters[2] = { decay, decay };
+      this->parameters[4] = { release, release };
+      this->parameters[8] = { 1.0f, 1.0f };
     }
 
     float advance(uint32_t frames) {
@@ -43,7 +73,7 @@ namespace {
         .frames = frames,
         .parameters = this->parameters.data(),
         .voice = &this->context,
-        .tempo = 120.0f,
+        .tempo = this->tempo,
         .outputs = &output,
       });
 
@@ -375,6 +405,85 @@ TEST_CASE("Параметры кривых ENV линейны по умолча�
   CHECK(findParameter("attackCurve") == 0.0f);
   CHECK(findParameter("decayCurve") == 0.0f);
   CHECK(findParameter("releaseCurve") == 0.0f);
+}
+
+TEST_CASE("Hold держит вершину заданное время, потом идёт decay (D-132)") {
+  EnvFixture fixture;
+
+  // Attack 10 мс, hold 20 мс, decay 20 мс от 1 до 0,5
+  fixture.setParameters(0.01f, 0.02f, 0.5f, 0.04f, 0.02f);
+
+  CHECK(fixture.advance(480) == doctest::Approx(1.0f).epsilon(TOLERANCE));
+  CHECK(fixture.advance(470) == 1.0f);
+  CHECK(fixture.advance(470) == 1.0f);
+  CHECK(fixture.advance(20 + 480) == doctest::Approx(0.75f).epsilon(TOLERANCE));
+  CHECK(fixture.advance(480) == doctest::Approx(0.5f).epsilon(TOLERANCE));
+}
+
+TEST_CASE("Hold не зависит от длины шага: остаток кадров переходит в decay") {
+  const auto render = [](uint32_t step) {
+    EnvFixture fixture;
+    std::vector<float> result;
+
+    fixture.setParameters(0.01f, 0.02f, 0.5f, 0.04f, 0.015f);
+
+    for (uint32_t done = 0; done < 4800; done += step) {
+      result.push_back(fixture.advance(step));
+    }
+
+    return result;
+  };
+
+  const std::vector<float> small = render(32);
+  const std::vector<float> large = render(960);
+
+  for (size_t index = 0; index < large.size(); index++) {
+    CHECK(large[index] == doctest::Approx(small[(index + 1) * 30 - 1]).epsilon(1e-4));
+  }
+}
+
+TEST_CASE("Отпускание во время Hold спадает от вершины за время release") {
+  EnvFixture fixture;
+
+  fixture.setParameters(0.01f, 0.02f, 0.5f, 0.04f, 1.0f);
+  fixture.advance(480 + 4800);
+  fixture.release();
+
+  CHECK(fixture.advance(960) == doctest::Approx(0.5f).epsilon(TOLERANCE));
+  CHECK(fixture.advance(960) == 0.0f);
+  CHECK(fixture.env.isFinished());
+}
+
+TEST_CASE("Режим BPM: время стадий — доли такта, следует темпу (D-138)") {
+  EnvFixture fixture;
+
+  // Attack 1/16 при 120 BPM — 125 мс, 6000 кадров
+  fixture.setSynced(envStep("attack", "1/16"), envStep("hold", "0"), envStep("decay", "1/8"), envStep("release", "1/4"));
+
+  CHECK(fixture.advance(3000) == doctest::Approx(0.5f).epsilon(TOLERANCE));
+  CHECK(fixture.advance(3000) == doctest::Approx(1.0f).epsilon(TOLERANCE));
+
+  // Decay 1/8 — 250 мс: половина пути за 6000 кадров
+  CHECK(fixture.advance(6000) == doctest::Approx(0.75f).epsilon(TOLERANCE));
+
+  // Темп вдвое ниже — стадии вдвое длиннее
+  EnvFixture slow;
+
+  slow.tempo = 60.0f;
+  slow.setSynced(envStep("attack", "1/16"), envStep("hold", "0"), envStep("decay", "1/8"), envStep("release", "1/4"));
+
+  CHECK(slow.advance(3000) == doctest::Approx(0.25f).epsilon(TOLERANCE));
+}
+
+TEST_CASE("Режим BPM: Hold в долях такта, ступень «0» — без задержки (D-142)") {
+  EnvFixture fixture;
+
+  // Hold 1/32 при 120 BPM — 62,5 мс, 3000 кадров. Attack «0» — 1 мс, 48 кадров
+  fixture.setSynced(envStep("attack", "0"), envStep("hold", "1/32"), envStep("decay", "1/8"), envStep("release", "1/4"));
+
+  CHECK(fixture.advance(48) == doctest::Approx(1.0f).epsilon(TOLERANCE));
+  CHECK(fixture.advance(2990) == 1.0f);
+  CHECK(fixture.advance(10 + 6000) == doctest::Approx(0.75f).epsilon(TOLERANCE));
 }
 
 TEST_CASE("Формы волны LFO (D-050)") {

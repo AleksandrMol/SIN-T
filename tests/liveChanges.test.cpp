@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "./envTime.h"
 #include "../engine/defaultPreset/defaultPreset.h"
 #include "../engine/engine/engine.h"
 #include "../engine/modulationCompiler/modulationCompiler.h"
@@ -906,7 +907,7 @@ TEST_CASE("Живой режим: новый модуль включается �
     const ModuleId env = fixture.add("env", generator);
     const ModuleId dc = fixture.add("live.dc", generator);
 
-    fixture.set(env, "attack", 0.1f);
+    fixture.set(env, "attack", envTime("attack", 0.1f));
     fixture.set(env, "sustain", 1.0f);
     fixture.set(dc, "level", 0.0f);
     fixture.connect(dc, fixture.getVoiceOutput(generator));
@@ -1101,7 +1102,7 @@ TEST_CASE("Живой режим: глобальный экземпляр общ
   const ModuleId env = fixture.add("env");
 
   fixture.set(dc, "level", 0.0f);
-  fixture.set(env, "release", 0.001f);
+  fixture.set(env, "release", envTime("release", 0.001f));
   fixture.connect(dc, fixture.output());
   fixture.command(AddRoute{ { { env, "out" }, { dc, "level" }, 1.0f } });
   fixture.start();

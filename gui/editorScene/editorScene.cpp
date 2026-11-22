@@ -181,8 +181,10 @@ void EditorScene::refresh(const std::set<ModuleId>& heldModules) {
 
 void EditorScene::refreshKnob(KnobView& view) {
   const SynthModel& model = this->backend.getModel();
-  const float real = model.findModule(view.module)->parameters.at(view.parameter->key);
+  const ParameterValues& values = model.findModule(view.module)->parameters;
+  const float real = values.at(view.parameter->key);
   const float base = toNormalized(*view.parameter, real);
+  const bool isSynced = isTimeSynced(*view.parameter, values);
   float low = base;
   float high = base;
 
@@ -206,7 +208,7 @@ void EditorScene::refreshKnob(KnobView& view) {
   view.knob->setValue(base);
   view.knob->setModulation(std::clamp(low, 0.0f, 1.0f), std::clamp(high, 0.0f, 1.0f));
 
-  std::string text = view.isShort ? formatParameterShort(*view.parameter, real) : formatParameter(*view.parameter, real);
+  std::string text = view.isShort ? formatParameterShort(*view.parameter, real, isSynced) : formatParameter(*view.parameter, real, isSynced);
 
   if (text != view.shownText) {
     view.valueText->SetInnerRML(Rml::StringUtilities::EncodeRml(text));

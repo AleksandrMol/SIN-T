@@ -34,6 +34,17 @@ struct SetParameter {
   float value; // В реальных единицах. Значение вне диапазона ограничивается
 };
 
+/**
+ * Переключает режим BPM/ms (D-138) и переводит время зависимых параметров по темпу, чтобы звук почти
+ * не изменился (D-141). Без перевода переключатель меняется обычной SetParameter
+ */
+struct SetTimeSync {
+  ModuleId module;
+  std::string parameter; // Переключатель: на него ссылается TimeScale других параметров модуля
+  float value;
+  float tempo; // BPM хоста в момент переключения
+};
+
 struct SetModuleEnabled {
   ModuleId module;
   bool enabled;
@@ -75,6 +86,7 @@ using Command = std::variant<
   Connect,
   Disconnect,
   SetParameter,
+  SetTimeSync,
   SetModuleEnabled,
   SetModulePosition,
   AddRoute,

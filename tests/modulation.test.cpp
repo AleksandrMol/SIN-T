@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "./envTime.h"
 #include "../engine/engine/engine.h"
 #include "../engine/generator/generatorProcessor.h"
 #include "../engine/moduleCatalog/moduleCatalog.h"
@@ -226,10 +227,10 @@ namespace {
     ModuleId addEnv(std::optional<ModuleId> owner, float attack, float decay, float sustain, float release) {
       const ModuleId env = this->add("env", owner);
 
-      this->set(env, "attack", attack);
-      this->set(env, "decay", decay);
+      this->set(env, "attack", envTime("attack", attack));
+      this->set(env, "decay", envTime("decay", decay));
       this->set(env, "sustain", sustain);
-      this->set(env, "release", release);
+      this->set(env, "release", envTime("release", release));
 
       return env;
     }

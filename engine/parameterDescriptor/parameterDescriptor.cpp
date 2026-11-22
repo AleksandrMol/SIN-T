@@ -76,6 +76,18 @@ std::expected<void, std::string> validateParameter(const ParameterDescriptor& pa
     return std::unexpected(label + "неверное число знаков после точки");
   }
 
+  if (parameter.timeScale) {
+    const TimeScale& scale = *parameter.timeScale;
+
+    if (parameter.minValue != 0.0f || parameter.maxValue != 1.0f || parameter.curve != PARAM_CURVE::LINEAR || parameter.isStepped) {
+      return std::unexpected(label + "у времени с режимами значение — положение ручки 0..1, линейное");
+    }
+
+    if (scale.syncKey.empty() || !(scale.minSeconds > 0.0f && scale.maxSeconds > scale.minSeconds)) {
+      return std::unexpected(label + "неверная шкала времени");
+    }
+  }
+
   if (!parameter.choices.empty()) {
     if (!parameter.isStepped) {
       return std::unexpected(label + "подписи бывают только у ступенчатого параметра");
@@ -116,7 +128,11 @@ float limitReal(const ParameterDescriptor& parameter, float real) {
   return parameter.isStepped ? std::round(limited) : limited;
 }
 
-std::string formatParameter(const ParameterDescriptor& parameter, float real) {
+std::string formatParameter(const ParameterDescriptor& parameter, float real, bool isSynced) {
+  if (parameter.timeScale) {
+    return formatTime(*parameter.timeScale, real, isSynced);
+  }
+
   std::string result = formatNumber(parameter, real);
 
   if (!parameter.choices.empty() || parameter.unit.empty()) {
@@ -126,13 +142,21 @@ std::string formatParameter(const ParameterDescriptor& parameter, float real) {
   return result + (isGluedUnit(parameter.unit) ? "" : " ") + parameter.unit;
 }
 
-std::string formatParameterShort(const ParameterDescriptor& parameter, float real) {
+std::string formatParameterShort(const ParameterDescriptor& parameter, float real, bool isSynced) {
+  if (parameter.timeScale) {
+    return formatTime(*parameter.timeScale, real, isSynced, true);
+  }
+
   std::string result = formatNumber(parameter, real);
 
   return parameter.choices.empty() && isGluedUnit(parameter.unit) ? result + parameter.unit : result;
 }
 
-std::optional<float> parseParameter(const ParameterDescriptor& parameter, std::string_view text) {
+std::optional<float> parseParameter(const ParameterDescriptor& parameter, std::string_view text, bool isSynced) {
+  if (parameter.timeScale) {
+    return parseTime(*parameter.timeScale, text, isSynced);
+  }
+
   text.remove_prefix(std::min(text.find_first_not_of(" \t"), text.size()));
 
   for (size_t index = 0; index < parameter.choices.size(); index++) {

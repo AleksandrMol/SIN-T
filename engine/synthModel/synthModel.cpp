@@ -278,6 +278,38 @@ CommandResult SynthModel::execute(const SetParameter& command) {
   return std::nullopt;
 }
 
+CommandResult SynthModel::execute(const SetTimeSync& command) {
+  const auto module = this->modules.find(command.module);
+
+  if (module != this->modules.end() && !module->second.isStub() && !isTimeSyncSwitch(*module->second.descriptor, command.parameter)) {
+    return std::unexpected(moduleLabel(command.module) + ": \"" + command.parameter + "\" не переключатель BPM/ms");
+  }
+
+  // Проверки модуля, параметра и значения те же, что у обычной правки
+  const bool wasSynced = module != this->modules.end() && module->second.parameters.contains(command.parameter)
+    && module->second.parameters.at(command.parameter) > 0.5f;
+  const CommandResult result = this->execute(SetParameter{ command.module, command.parameter, command.value });
+
+  if (!result) {
+    return result;
+  }
+
+  ParameterValues& values = module->second.parameters;
+  const bool isSynced = values.at(command.parameter) > 0.5f;
+
+  if (isSynced == wasSynced) {
+    return result;
+  }
+
+  for (const ParameterDescriptor& parameter : module->second.descriptor->parameters) {
+    if (parameter.timeScale && parameter.timeScale->syncKey == command.parameter) {
+      values[parameter.key] = convertTimeMode(*parameter.timeScale, values.at(parameter.key), isSynced, command.tempo);
+    }
+  }
+
+  return result;
+}
+
 CommandResult SynthModel::execute(const SetModuleEnabled& command) {
   const auto module = this->modules.find(command.module);
 

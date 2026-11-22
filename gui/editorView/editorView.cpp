@@ -911,7 +911,8 @@ void EditorView::promptKnobValue(const KnobView& view) {
   const ParameterDescriptor* parameter = view.parameter;
 
   this->overlays.showPrompt(parameter->name, view.shownText, [this, module, parameter](const std::string& text) {
-    const auto value = parseParameter(*parameter, text);
+    const ModuleInstance* instance = this->backend.getModel().findModule(module);
+    const auto value = parseParameter(*parameter, text, instance && isTimeSynced(*parameter, instance->parameters));
 
     if (!value) {
       this->showMessage("Не удалось прочитать значение: " + text);

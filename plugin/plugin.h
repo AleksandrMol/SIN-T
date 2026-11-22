@@ -14,6 +14,7 @@
 #include "../engine/synthModel/synthModel.h"
 #include "../engine/undoHistory/undoHistory.h"
 
+#include <atomic>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -63,6 +64,7 @@ struct MyPluginInstance {
   int stepDepth;
   std::optional<SynthModel> stepBefore; // Модель в начале открытого шага
   Engine engine;
+  std::atomic<float> hostTempo = DEFAULT_TEMPO; // Темп из последнего process: по нему переводится время при смене BPM/ms (D-141)
 
   struct PluginEditor* editor; // Окно редактора. Пусто, пока хост его не создал
 };
@@ -107,6 +109,8 @@ void my_plug_replace_state(MyPluginInstance *instance, SessionState state);
 
 // ПРАВКИ ИЗ РЕДАКТОРА
 CommandResult my_plug_apply_command(MyPluginInstance *instance, const Command& command);
+Command my_plug_convert_time_sync(const MyPluginInstance *instance, const SetParameter& command);
+void my_plug_post_time_values(MyPluginInstance *instance, ModuleId module, const std::string& syncKey);
 void my_plug_begin_gesture(MyPluginInstance *instance, ModuleId module, const std::string& parameter);
 
 /**

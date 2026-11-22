@@ -101,6 +101,7 @@ class SynthModel {
     CommandResult execute(const Connect& command);
     CommandResult execute(const Disconnect& command);
     CommandResult execute(const SetParameter& command);
+    CommandResult execute(const SetTimeSync& command);
     CommandResult execute(const SetModuleEnabled& command);
     CommandResult execute(const SetModulePosition& command);
     CommandResult execute(const AddRoute& command);

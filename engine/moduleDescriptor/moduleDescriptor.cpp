@@ -68,7 +68,31 @@ std::expected<void, std::string> validateModule(const ModuleDescriptor& module) 
     if (const auto result = validateParameter(parameter); !result) {
       return withLabel(result.error());
     }
+
+    if (parameter.timeScale) {
+      const ParameterDescriptor* sync = findByKey(module.parameters, parameter.timeScale->syncKey);
+
+      if (!sync || !sync->isStepped || sync->minValue != 0.0f || sync->maxValue != 1.0f) {
+        return withLabel("параметр \"" + parameter.key + "\": переключатель BPM/ms должен быть ступенчатым параметром 0..1 того же модуля");
+      }
+    }
   }
 
   return {};
+}
+
+bool isTimeSynced(const ParameterDescriptor& parameter, const ParameterValues& values) {
+  if (!parameter.timeScale) {
+    return false;
+  }
+
+  const auto sync = values.find(parameter.timeScale->syncKey);
+
+  return sync != values.end() && sync->second > 0.5f;
+}
+
+bool isTimeSyncSwitch(const ModuleDescriptor& module, std::string_view key) {
+  return std::ranges::any_of(module.parameters, [key](const ParameterDescriptor& parameter) {
+    return parameter.timeScale && parameter.timeScale->syncKey == key;
+  });
 }

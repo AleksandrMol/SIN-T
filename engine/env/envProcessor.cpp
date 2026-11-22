@@ -7,12 +7,14 @@
 namespace {
   // Индексы в порядке parameters из описания
   constexpr uint32_t PARAM_ATTACK = 0;
-  constexpr uint32_t PARAM_DECAY = 1;
-  constexpr uint32_t PARAM_SUSTAIN = 2;
-  constexpr uint32_t PARAM_RELEASE = 3;
-  constexpr uint32_t PARAM_ATTACK_CURVE = 4;
-  constexpr uint32_t PARAM_DECAY_CURVE = 5;
-  constexpr uint32_t PARAM_RELEASE_CURVE = 6;
+  constexpr uint32_t PARAM_HOLD = 1;
+  constexpr uint32_t PARAM_DECAY = 2;
+  constexpr uint32_t PARAM_SUSTAIN = 3;
+  constexpr uint32_t PARAM_RELEASE = 4;
+  constexpr uint32_t PARAM_ATTACK_CURVE = 5;
+  constexpr uint32_t PARAM_DECAY_CURVE = 6;
+  constexpr uint32_t PARAM_RELEASE_CURVE = 7;
+  constexpr uint32_t PARAM_SYNC = 8;
 
   constexpr float MIN_TIME = 0.001f;
   constexpr float MAX_TIME = 10.0f;
@@ -20,8 +22,36 @@ namespace {
   // Кривая 1 даёт показатель степени 1/4: стадия проходит 84% пути за первую половину времени
   constexpr float CURVE_BASE = 4.0f;
 
+  // Шкалы времени стадий (D-138–D-143). До версии 2 время хранилось в секундах
+  const TimeScale STAGE_TIME = { .syncKey = "sync", .minSeconds = MIN_TIME, .maxSeconds = MAX_TIME, .hasZeroStep = true };
+  const TimeScale HOLD_TIME = { .syncKey = "sync", .minSeconds = MIN_TIME, .maxSeconds = MAX_TIME, .isZeroAtMinimum = true, .hasZeroStep = true };
+
   std::unique_ptr<ModuleProcessor> createEnvProcessor() {
     return std::make_unique<EnvProcessor>();
+  }
+
+  /**
+   * Версия 2: время стадии хранится как положение ручки, а не в секундах (D-140). Расчёт тот же, что
+   * раньше переводил секунды в 0..1 для звука, поэтому звук старых файлов не меняется
+   */
+  void migrateTimesToPositions(ParameterValues& values) {
+    for (const char* key : { "attack", "decay", "release" }) {
+      if (const auto value = values.find(key); value != values.end()) {
+        value->second = fromSeconds(STAGE_TIME, value->second);
+      }
+    }
+  }
+
+  ParameterDescriptor makeTime(const char* key, const char* name, const TimeScale& scale, float seconds) {
+    return {
+      .key = key,
+      .name = name,
+      .minValue = 0.0f,
+      .maxValue = 1.0f,
+      .defaultValue = scale.isZeroAtMinimum && seconds <= 0.0f ? 0.0f : fromSeconds(scale, seconds),
+      .isModulatable = true,
+      .timeScale = scale,
+    };
   }
 
   /**
@@ -36,28 +66,13 @@ namespace {
 const ModuleDescriptor ENV_DESCRIPTOR = {
   .type = "env",
   .name = "ENV",
+  .typeVersion = 2,
+  .migrations = { migrateTimesToPositions },
   .modOutputs = { { "out", "Out", MOD_POLARITY::UNIPOLAR } },
   .parameters = {
-    {
-      .key = "attack",
-      .name = "Attack",
-      .minValue = MIN_TIME,
-      .maxValue = MAX_TIME,
-      .defaultValue = 0.005f,
-      .curve = PARAM_CURVE::LOG,
-      .unit = "s",
-      .isModulatable = true,
-    },
-    {
-      .key = "decay",
-      .name = "Decay",
-      .minValue = MIN_TIME,
-      .maxValue = MAX_TIME,
-      .defaultValue = 0.3f,
-      .curve = PARAM_CURVE::LOG,
-      .unit = "s",
-      .isModulatable = true,
-    },
+    makeTime("attack", "Attack", STAGE_TIME, 0.005f),
+    makeTime("hold", "Hold", HOLD_TIME, 0.0f),
+    makeTime("decay", "Decay", STAGE_TIME, 0.3f),
     {
       .key = "sustain",
       .name = "Sustain",
@@ -66,16 +81,7 @@ const ModuleDescriptor ENV_DESCRIPTOR = {
       .defaultValue = 0.7f,
       .isModulatable = true,
     },
-    {
-      .key = "release",
-      .name = "Release",
-      .minValue = MIN_TIME,
-      .maxValue = MAX_TIME,
-      .defaultValue = 0.2f,
-      .curve = PARAM_CURVE::LOG,
-      .unit = "s",
-      .isModulatable = true,
-    },
+    makeTime("release", "Release", STAGE_TIME, 0.2f),
     {
       .key = "attackCurve",
       .name = "Attack curve",
@@ -99,6 +105,16 @@ const ModuleDescriptor ENV_DESCRIPTOR = {
       .maxValue = 1.0f,
       .defaultValue = 0.0f,
       .shortName = "R curve",
+    },
+    {
+      .key = "sync",
+      .name = "Time sync",
+      .minValue = 0.0f,
+      .maxValue = 1.0f,
+      .defaultValue = 0.0f,
+      .isStepped = true,
+      .choices = { "ms", "BPM" },
+      .shortName = "Sync",
     },
   },
   .isAllowedInPoly = true,
@@ -144,6 +160,25 @@ bool EnvProcessor::moveTo(float target, float seconds, float distance, float& fr
 }
 
 /**
+ * Держит вершину seconds и тратит на это кадры. Возвращает true, если время вышло: остаток достанется спаду.
+ * Нулевое время не тратит кадров, поэтому без Hold огибающая идёт как раньше, вплоть до бита
+ */
+bool EnvProcessor::hold(float seconds, float& frames) {
+  const float remaining = std::max(seconds * this->sampleRate - this->holdFrames, 0.0f);
+
+  if (remaining > frames) {
+    this->holdFrames += frames;
+    frames = 0.0f;
+
+    return false;
+  }
+
+  frames -= remaining;
+
+  return true;
+}
+
+/**
  * Уровень на выходе. Сама огибающая идёт линейно, а кривая меняет только то, что видно снаружи:
  * поэтому время стадии не зависит от кривой, а кривая 0 в точности даёт прежний линейный уровень (D-049)
  */
@@ -177,6 +212,10 @@ float EnvProcessor::shapeLevel(const ModulationChunk& chunk, float sustain) cons
 
 void EnvProcessor::modulate(const ModulationChunk& chunk) {
   const float sustain = chunk.parameters[PARAM_SUSTAIN].end;
+  const bool isSynced = chunk.parameters[PARAM_SYNC].end > 0.5f;
+  const auto seconds = [&chunk, isSynced](uint32_t parameter, const TimeScale& scale) {
+    return toSeconds(scale, chunk.parameters[parameter].end, isSynced, chunk.tempo);
+  };
 
   if (!chunk.voice->gate && this->stage != STAGE::IDLE && this->stage != STAGE::RELEASE) {
     // Спад начинается с того, что слышно, иначе на изогнутой стадии был бы скачок
@@ -190,14 +229,21 @@ void EnvProcessor::modulate(const ModulationChunk& chunk) {
   while (frames > 0.0f && this->stage != STAGE::IDLE) {
     switch (this->stage) {
       case STAGE::ATTACK:
-        if (this->moveTo(1.0f, chunk.parameters[PARAM_ATTACK].end, 1.0f, frames)) {
+        if (this->moveTo(1.0f, seconds(PARAM_ATTACK, STAGE_TIME), 1.0f, frames)) {
+          this->stage = STAGE::HOLD;
+          this->holdFrames = 0.0f;
+        }
+        break;
+
+      case STAGE::HOLD:
+        if (this->hold(seconds(PARAM_HOLD, HOLD_TIME), frames)) {
           this->stage = STAGE::DECAY;
         }
         break;
 
       case STAGE::DECAY:
         // Sustain мог подняться выше уровня из-за модуляции: тогда спадать некуда
-        if (this->level <= sustain || this->moveTo(sustain, chunk.parameters[PARAM_DECAY].end, 1.0f - sustain, frames)) {
+        if (this->level <= sustain || this->moveTo(sustain, seconds(PARAM_DECAY, STAGE_TIME), 1.0f - sustain, frames)) {
           this->stage = STAGE::SUSTAIN;
         }
         break;
@@ -208,7 +254,7 @@ void EnvProcessor::modulate(const ModulationChunk& chunk) {
         break;
 
       case STAGE::RELEASE:
-        if (this->releaseLevel <= 0.0f || this->moveTo(0.0f, chunk.parameters[PARAM_RELEASE].end, this->releaseLevel, frames)) {
+        if (this->releaseLevel <= 0.0f || this->moveTo(0.0f, seconds(PARAM_RELEASE, STAGE_TIME), this->releaseLevel, frames)) {
           this->stage = STAGE::IDLE;
         }
         break;
