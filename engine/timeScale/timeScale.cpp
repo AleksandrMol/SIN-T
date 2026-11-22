@@ -191,12 +191,11 @@ float fromSeconds(const TimeScale& scale, float seconds) {
   return std::log(limited / scale.minSeconds) / std::log(scale.maxSeconds / scale.minSeconds);
 }
 
-float convertTimeMode(const TimeScale& scale, float position, bool isSynced, float tempo) {
+float findTimePosition(const TimeScale& scale, float seconds, bool isSynced, float tempo) {
+  // У Hold положение 0 — ровно 0 секунд, туда же fromSeconds приводит всё короче кратчайшего времени
   if (!isSynced) {
-    return fromSeconds(scale, toSeconds(scale, position, true, tempo));
+    return fromSeconds(scale, seconds);
   }
-
-  const float seconds = toSeconds(scale, position, false, tempo);
 
   if (seconds <= 0.0f) {
     return 0.0f;
@@ -219,19 +218,34 @@ float convertTimeMode(const TimeScale& scale, float position, bool isSynced, flo
   return getTimeStepPosition(scale, nearest);
 }
 
+float convertTimeMode(const TimeScale& scale, float position, bool isSynced, float tempo) {
+  if (!isSynced) {
+    return fromSeconds(scale, toSeconds(scale, position, true, tempo));
+  }
+
+  // Ровно 0 у Hold остаётся ступенью «0»
+  const float seconds = toSeconds(scale, position, false, tempo);
+
+  return seconds <= 0.0f ? 0.0f : findTimePosition(scale, seconds, true, tempo);
+}
+
 std::string formatTime(const TimeScale& scale, float position, bool isSynced, bool isShort) {
   if (isSynced) {
     return formatStep(scale, findTimeStep(scale, position));
   }
 
   const float seconds = toSeconds(scale, position, false, DEFAULT_TEMPO);
-  const int decimals = seconds >= 1000.0f ? 0 : seconds >= 100.0f ? 1 : seconds >= 10.0f ? 2 : 3;
+
+  // Граница по округлённому числу: 999,7 мс показываются как «1.00 s», а не «1000 ms»
+  const bool isMilliseconds = seconds < 0.9995f;
+  const float number = isMilliseconds ? seconds * 1000.0f : seconds;
+  const int decimals = isMilliseconds ? (number < 9.95f ? 1 : 0) : (number < 9.995f ? 2 : 1);
 
   char text[64];
-  const auto written = std::to_chars(text, text + sizeof(text), seconds, std::chars_format::fixed, decimals);
-  const std::string result(text, written.ptr);
+  const auto written = std::to_chars(text, text + sizeof(text), number, std::chars_format::fixed, decimals);
+  const std::string unit = isMilliseconds ? "ms" : "s";
 
-  return isShort ? result : result + " s";
+  return std::string(text, written.ptr) + (isShort ? "" : " ") + unit;
 }
 
 std::optional<float> parseTime(const TimeScale& scale, std::string_view text, bool isSynced) {
@@ -251,16 +265,21 @@ std::optional<float> parseTime(const TimeScale& scale, std::string_view text, bo
     text.remove_prefix(1);
   }
 
-  float seconds = 0.0f;
-  const auto parsed = std::from_chars(text.data(), text.data() + text.size(), seconds);
+  float number = 0.0f;
+  const auto parsed = std::from_chars(text.data(), text.data() + text.size(), number);
+  const std::string_view unit = trim(text.substr((size_t)(parsed.ptr - text.data())));
 
-  if (parsed.ec != std::errc() || !std::isfinite(seconds)) {
+  if (parsed.ec != std::errc() || !std::isfinite(number)) {
     return std::nullopt;
   }
 
-  if (scale.isZeroAtMinimum && seconds < scale.minSeconds) {
-    return 0.0f;
+  float seconds = number;
+
+  if (isSameText(unit, "ms")) {
+    seconds = number / 1000.0f;
+  } else if (!unit.empty() && !isSameText(unit, "s")) {
+    return std::nullopt;
   }
 
-  return fromSeconds(scale, seconds);
+  return findTimePosition(scale, seconds, false, DEFAULT_TEMPO);
 }

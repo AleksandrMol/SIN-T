@@ -12,6 +12,7 @@
 #include "../../engine/modelTypes/modelTypes.h"
 #include "../editorBackend/editorBackend.h"
 
+class EnvScreen;
 class FilterScreen;
 class ParameterControl;
 class WaveScreen;
@@ -52,7 +53,15 @@ struct FilterScreenView {
 };
 
 /**
- * Кнопка-переключатель ступенчатого параметра с двумя ступенями: Key track фильтра. Включённая подсвечена
+ * Экран ENV (D-144): огибающая с узлами и ручками изгиба
+ */
+struct EnvScreenView {
+  EnvScreen* screen;
+  ModuleId module;
+};
+
+/**
+ * Кнопка-переключатель ступенчатого параметра с двумя ступенями: Key track фильтра, BPM/MS у ENV. Включённая подсвечена
  */
 struct ToggleView {
   Rml::Element* button;
@@ -105,6 +114,12 @@ class EditorScene final {
     const KnobView* findKnobByCell(const Rml::Element* cell) const;
 
     /**
+     * Экран ENV модуля или тот, которым является элемент. Пусто, если такого нет
+     */
+    const EnvScreenView* findEnvScreen(ModuleId module) const;
+    const EnvScreenView* findEnvScreen(const Rml::Element* element) const;
+
+    /**
      * Строка матрицы, в которой лежит элемент
      */
     const RouteView* findRoute(Rml::Element* element) const;
@@ -139,6 +154,7 @@ class EditorScene final {
     std::vector<KnobView> knobs;
     std::vector<ScreenView> screens;
     std::vector<FilterScreenView> filterScreens;
+    std::vector<EnvScreenView> envScreens;
     std::vector<ToggleView> toggles;
     std::vector<RouteView> routes;
     std::map<ModuleId, Rml::Element*> blocks;
@@ -149,6 +165,7 @@ class EditorScene final {
     void refreshKnob(KnobView& view);
     void refreshScreen(const ScreenView& view);
     void refreshFilterScreen(const FilterScreenView& view);
+    void refreshEnvScreen(const EnvScreenView& view);
     void refreshToggle(const ToggleView& view);
     void refreshRoute(RouteView& view);
 
@@ -163,6 +180,7 @@ class EditorScene final {
     Rml::Element* buildStepSelect(Rml::Element* parent, const ModuleInstance& module, const std::string& key, std::set<std::string>& placed);
     void buildOscillatorFace(Rml::Element* body, const ModuleInstance& module);
     void buildFilterFace(Rml::Element* body, const ModuleInstance& module);
+    void buildEnvFace(Rml::Element* body, const ModuleInstance& module);
     void buildRemainingKnobs(Rml::Element* body, const ModuleInstance& module, const std::set<std::string>& placed);
     void buildPorts(Rml::Element* block, const ModuleInstance& module);
     Rml::Element* addPort(Rml::Element* parent, ModuleId module, const std::string& port, const std::string& className);

@@ -1634,8 +1634,8 @@ TEST_CASE_FIXTURE(EditorFixture, "В режиме BPM ручки времени 
     return std::string();
   };
 
-  CHECK(shown("decay") == "0.300 s");
-  CHECK(shown("hold") == "0.000 s");
+  CHECK(shown("decay") == "300 ms");
+  CHECK(shown("hold") == "0.0 ms");
 
   this->instance->hostTempo = 120.0f;
   this->apply(SetParameter{ env, "sync", 1.0f });
@@ -1645,5 +1645,5 @@ TEST_CASE_FIXTURE(EditorFixture, "В режиме BPM ручки времени 
   CHECK(shown("hold") == "0");
   CHECK(shown("decay") == "1/4T");
   CHECK(shown("release") == "1/16D");
-  CHECK(shown("sync") == "BPM");
+  CHECK(this->block(env)->QuerySelector(".sync-switch")->IsClassSet("is-on"));
 }

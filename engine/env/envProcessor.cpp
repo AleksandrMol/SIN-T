@@ -53,14 +53,29 @@ namespace {
       .timeScale = scale,
     };
   }
+}
 
-  /**
-   * Форма стадии: положение 0..1 переводится в пройденный путь 0..1. Концы на месте, поэтому стадии
-   * стыкуются без скачка. Кривая больше нуля проходит путь быстрее в начале, меньше нуля — в конце
-   */
-  float shapeStage(float position, float curve) {
-    return std::pow(std::clamp(position, 0.0f, 1.0f), std::pow(CURVE_BASE, -curve));
-  }
+float shapeEnvStage(float position, float curve) {
+  return std::pow(std::clamp(position, 0.0f, 1.0f), std::pow(CURVE_BASE, -curve));
+}
+
+EnvShape readEnvShape(const ParameterValues& values, float tempo) {
+  const bool isSynced = values.at("sync") > 0.5f;
+  const auto seconds = [&](const char* key, const TimeScale& scale) {
+    return toSeconds(scale, values.at(key), isSynced, tempo);
+  };
+
+  return {
+    .attack = seconds("attack", STAGE_TIME),
+    .hold = seconds("hold", HOLD_TIME),
+    .decay = seconds("decay", STAGE_TIME),
+    .sustain = values.at("sustain"),
+    .release = seconds("release", STAGE_TIME),
+    .attackCurve = values.at("attackCurve"),
+    .decayCurve = values.at("decayCurve"),
+    .releaseCurve = values.at("releaseCurve"),
+    .isSynced = isSynced,
+  };
 }
 
 const ModuleDescriptor ENV_DESCRIPTOR = {
@@ -187,21 +202,21 @@ float EnvProcessor::shapeLevel(const ModulationChunk& chunk, float sustain) cons
     case STAGE::ATTACK: {
       const float curve = chunk.parameters[PARAM_ATTACK_CURVE].end;
 
-      return curve != 0.0f ? shapeStage(this->level, curve) : this->level;
+      return curve != 0.0f ? shapeEnvStage(this->level, curve) : this->level;
     }
 
     case STAGE::DECAY: {
       const float curve = chunk.parameters[PARAM_DECAY_CURVE].end;
       const float range = 1.0f - sustain;
 
-      return curve != 0.0f && range > 0.0f ? 1.0f - range * shapeStage((1.0f - this->level) / range, curve) : this->level;
+      return curve != 0.0f && range > 0.0f ? 1.0f - range * shapeEnvStage((1.0f - this->level) / range, curve) : this->level;
     }
 
     case STAGE::RELEASE: {
       const float curve = chunk.parameters[PARAM_RELEASE_CURVE].end;
 
       return curve != 0.0f && this->releaseLevel > 0.0f
-        ? this->releaseLevel * (1.0f - shapeStage(1.0f - this->level / this->releaseLevel, curve))
+        ? this->releaseLevel * (1.0f - shapeEnvStage(1.0f - this->level / this->releaseLevel, curve))
         : this->level;
     }
 

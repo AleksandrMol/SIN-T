@@ -6,10 +6,12 @@
 #include <cstdint>
 #include <set>
 
+#include "../../engine/env/envProcessor.h"
 #include "../../engine/filter/filterProcessor.h"
 #include "../../engine/oscillator/oscillatorProcessor.h"
 #include "../../engine/slotTable/slotTable.h"
 #include "../elementTools/elementTools.h"
+#include "../envScreen/envScreen.h"
 #include "../filterScreen/filterScreen.h"
 #include "../graphLayout/graphLayout.h"
 #include "../knob/knob.h"
@@ -126,6 +128,7 @@ void EditorScene::rebuild(std::optional<ModuleId> graph) {
   this->knobs.clear();
   this->screens.clear();
   this->filterScreens.clear();
+  this->envScreens.clear();
   this->toggles.clear();
   this->routes.clear();
   this->blocks.clear();
@@ -157,6 +160,10 @@ void EditorScene::refresh(const std::set<ModuleId>& heldModules) {
 
   for (const FilterScreenView& view : this->filterScreens) {
     this->refreshFilterScreen(view);
+  }
+
+  for (const EnvScreenView& view : this->envScreens) {
+    this->refreshEnvScreen(view);
   }
 
   for (const ToggleView& view : this->toggles) {
@@ -235,6 +242,24 @@ void EditorScene::refreshFilterScreen(const FilterScreenView& view) {
   if (view.slopeSelect->IsClassSet("is-hidden") == hasSlope) {
     view.slopeSelect->SetClass("is-hidden", !hasSlope);
   }
+}
+
+void EditorScene::refreshEnvScreen(const EnvScreenView& view) {
+  view.screen->setShape(readEnvShape(this->backend.getModel().findModule(view.module)->parameters, ENV_SCREEN_TEMPO));
+}
+
+const EnvScreenView* EditorScene::findEnvScreen(ModuleId module) const {
+  const auto view = std::ranges::find(this->envScreens, module, &EnvScreenView::module);
+
+  return view != this->envScreens.end() ? &*view : nullptr;
+}
+
+const EnvScreenView* EditorScene::findEnvScreen(const Rml::Element* element) const {
+  const auto view = std::ranges::find(this->envScreens, element, [](const EnvScreenView& candidate) {
+    return (const Rml::Element*)candidate.screen;
+  });
+
+  return view != this->envScreens.end() ? &*view : nullptr;
 }
 
 void EditorScene::refreshToggle(const ToggleView& view) {
@@ -364,6 +389,8 @@ void EditorScene::buildBlock(const ModuleInstance& module, ModulePosition positi
     this->buildOscillatorFace(body, module);
   } else if (descriptor.type == FILTER_DESCRIPTOR.type) {
     this->buildFilterFace(body, module);
+  } else if (descriptor.type == ENV_DESCRIPTOR.type) {
+    this->buildEnvFace(body, module);
   } else {
     for (const ParameterDescriptor& parameter : descriptor.parameters) {
       this->buildKnob(body, module, parameter);
@@ -592,6 +619,61 @@ void EditorScene::buildFilterFace(Rml::Element* body, const ModuleInstance& modu
   addKnob(knobs, "pan");
   addKnob(knobs, "mix");
   addKnob(knobs, "level");
+
+  this->buildRemainingKnobs(body, module, placed);
+}
+
+/**
+ * Лицевая сторона ENV по референсу (D-144): над экраном переключатель BPM/MS, на экране огибающая с узлами,
+ * под ним ручки стадий, ниже ручки изгибов
+ */
+void EditorScene::buildEnvFace(Rml::Element* body, const ModuleInstance& module) {
+  std::set<std::string> placed;
+
+  const auto addKnob = [&](Rml::Element* parent, const std::string& key) {
+    if (const ParameterDescriptor* parameter = findByKey(module.descriptor->parameters, key)) {
+      this->buildKnob(parent, module, *parameter);
+      placed.insert(key);
+    }
+  };
+
+  body->SetClass("module-face", true);
+
+  Rml::Element* options = addElement(body, "div", "env-options");
+
+  // Переключатель — кнопка из двух половин: щелчок по любой переводит на другой режим, горит выбранный
+  if (const ParameterDescriptor* sync = findByKey(module.descriptor->parameters, "sync")) {
+    Rml::Element* button = addElement(options, "div", "sync-switch");
+
+    button->SetAttribute("data-action", "step-parameter");
+    button->SetAttribute("data-module", (int)module.id);
+    button->SetAttribute("data-key", sync->key);
+    button->SetAttribute("data-step", 1);
+    addElement(button, "div", "sync-option sync-bpm", "BPM");
+    addElement(button, "div", "sync-option sync-ms", "MS");
+
+    this->toggles.push_back({ button, module.id, sync });
+    placed.insert(sync->key);
+  }
+
+  Rml::Element* screen = addElement(body, "div", "face-screen");
+  auto* envelope = dynamic_cast<EnvScreen*>(addElement(screen, "env-screen", "env-screen"));
+
+  envelope->SetAttribute("data-drag", "env");
+  envelope->SetAttribute("data-module", (int)module.id);
+  this->envScreens.push_back({ envelope, module.id });
+
+  Rml::Element* stages = addElement(body, "div", "knob-row");
+
+  for (const char* key : { "attack", "hold", "decay", "sustain", "release" }) {
+    addKnob(stages, key);
+  }
+
+  Rml::Element* curves = addElement(body, "div", "knob-row");
+
+  for (const char* key : { "attackCurve", "decayCurve", "releaseCurve" }) {
+    addKnob(curves, key);
+  }
 
   this->buildRemainingKnobs(body, module, placed);
 }

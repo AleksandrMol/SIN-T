@@ -15,6 +15,7 @@
 #include "../editorBackend/editorBackend.h"
 #include "../editorOverlays/editorOverlays.h"
 #include "../editorScene/editorScene.h"
+#include "../envScreen/envScreen.h"
 #include "../moduleFocus/moduleFocus.h"
 
 class WireLayer;
@@ -87,6 +88,7 @@ class EditorView final : public Rml::EventListener {
       KNOB,
       WIRE,
       DEPTH,
+      ENV,
     };
 
     /**
@@ -119,6 +121,12 @@ class EditorView final : public Rml::EventListener {
       RouteKey route{};
       WireDrag wire{};
 
+      // Экран ENV (D-144): модуль, ручки под мышью при нажатии и та, что взята. Пока ручки несколько, выбор ждёт первого движения
+      ModuleId envModule = 0;
+      std::vector<ENV_HANDLE> envCandidates;
+      std::optional<ENV_HANDLE> envHandle;
+      std::vector<std::string> envGestures; // Параметры, у которых открыт жест хоста
+
       // Перетаскивание — один шаг отмены (D-122). Сброс перетаскивания закрывает шаг, в том числе когда окно закрыли посреди него
       std::optional<ActionScope> action;
     };
@@ -148,6 +156,8 @@ class EditorView final : public Rml::EventListener {
     Drag drag;
     std::function<void()> requestKeyboard;
     Rml::Vector2f mouse{}; // Последнее положение мыши: Ctrl+V и Ctrl+A работают под курсором (D-125)
+    Rml::Vector2f pressPoint{}; // Где нажали ЛКМ: перетаскивание RmlUi начинается уже после сдвига
+    std::optional<ModuleId> hoveredEnv; // Экран ENV, на котором подсвечена ручка под мышью
 
     bool isPanGesture = false; // Нажатие ушло в сдвиг: клик по кнопке под мышью не срабатывает
     bool isSelectGesture = false; // Shift+ЛКМ только выделяет: ручки, кнопки и перенос не срабатывают (D-117)
@@ -208,6 +218,14 @@ class EditorView final : public Rml::EventListener {
     void promptKnobValue(const KnobView& view);
     void stepParameter(ModuleId module, const std::string& parameter, int step);
     void setDepthFromMouse(float mouseX);
+
+    /**
+     * Ручки экрана ENV (D-144): взять ручку, подвинуть её за мышью, подсветить ручку под мышью
+     */
+    void startEnvDrag(Rml::Element* element);
+    void takeEnvHandle(ENV_HANDLE handle);
+    void moveEnvHandle(Rml::Vector2f mouse, Rml::Vector2f delta, bool isFine);
+    void hoverEnv(Rml::Element* target);
 
     void showModuleMenu(Rml::Vector2f position, ModulePosition place);
     void showCanvasMenu(Rml::Vector2f position);

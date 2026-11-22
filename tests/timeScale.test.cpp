@@ -125,12 +125,40 @@ TEST_CASE("Смена режима переводит время в ближай
   CHECK(toSeconds(PLAIN, convertTimeMode(PLAIN, 1.0f, false, 120.0f), false, 120.0f) == 10.0f);
 }
 
-TEST_CASE("Текст времени: секунды в режиме ms, подписи ступеней в режиме BPM") {
-  CHECK(formatTime(PLAIN, fromSeconds(PLAIN, 0.25f), false) == "0.250 s");
-  CHECK(formatTime(PLAIN, fromSeconds(PLAIN, 0.25f), false, true) == "0.250");
-  CHECK(formatTime(HOLD, 0.0f, false) == "0.000 s");
+TEST_CASE("Время под мышью в положение ручки: в режиме ms по шкале, в режиме BPM ближайшая ступень (D-144)") {
+  CHECK(findTimePosition(PLAIN, 0.25f, false, 120.0f) == doctest::Approx(fromSeconds(PLAIN, 0.25f)));
+  CHECK(findTimePosition(PLAIN, 0.0f, false, 120.0f) == 0.0f);
+  CHECK(findTimePosition(PLAIN, 60.0f, false, 120.0f) == 1.0f);
+
+  // У Hold время короче кратчайшего — ровно 0, иначе узел нельзя вернуть на вершину атаки
+  CHECK(findTimePosition(HOLD, 0.0005f, false, 120.0f) == 0.0f);
+  CHECK(findTimePosition(HOLD, 0.002f, false, 120.0f) > 0.0f);
+
+  CHECK(formatTime(WITH_ZERO, findTimePosition(WITH_ZERO, 0.29f, true, 120.0f), true) == "1/4T");
+  CHECK(formatTime(WITH_ZERO, findTimePosition(WITH_ZERO, 0.5f, true, 120.0f), true) == "1/4");
+  CHECK(formatTime(WITH_ZERO, findTimePosition(WITH_ZERO, 0.5f, true, 60.0f), true) == "1/8");
+  CHECK(formatTime(WITH_ZERO, findTimePosition(WITH_ZERO, 0.0f, true, 120.0f), true) == "0");
+  CHECK(formatTime(WITH_ZERO, findTimePosition(WITH_ZERO, 0.0012f, true, 120.0f), true) == "0");
+  CHECK(formatTime(WITH_ZERO, findTimePosition(WITH_ZERO, 1000.0f, true, 120.0f), true) == "32 bars D");
+}
+
+TEST_CASE("Текст времени: миллисекунды и секунды в режиме ms, подписи ступеней в режиме BPM") {
+  CHECK(formatTime(PLAIN, fromSeconds(PLAIN, 0.25f), false) == "250 ms");
+  CHECK(formatTime(PLAIN, fromSeconds(PLAIN, 0.25f), false, true) == "250ms");
+  CHECK(formatTime(HOLD, 0.0f, false) == "0.0 ms");
+  CHECK(formatTime(PLAIN, fromSeconds(PLAIN, 0.005f), false) == "5.0 ms");
+  CHECK(formatTime(PLAIN, fromSeconds(PLAIN, 0.0099f), false) == "9.9 ms");
+  CHECK(formatTime(PLAIN, fromSeconds(PLAIN, 0.0123f), false) == "12 ms");
+  CHECK(formatTime(PLAIN, fromSeconds(PLAIN, 0.9997f), false) == "1.00 s");
+  CHECK(formatTime(PLAIN, fromSeconds(PLAIN, 1.5f), false) == "1.50 s");
+  CHECK(formatTime(PLAIN, 1.0f, false) == "10.0 s");
 
   CHECK(parseTime(PLAIN, " 0.25 s", false) == doctest::Approx(fromSeconds(PLAIN, 0.25f)));
+  CHECK(parseTime(PLAIN, "250 ms", false) == doctest::Approx(fromSeconds(PLAIN, 0.25f)));
+  CHECK(parseTime(PLAIN, "250MS", false) == doctest::Approx(fromSeconds(PLAIN, 0.25f)));
+  CHECK(parseTime(PLAIN, "0.25", false) == doctest::Approx(fromSeconds(PLAIN, 0.25f)));
+  CHECK_FALSE(parseTime(PLAIN, "250 min", false).has_value());
+  CHECK(parseTime(HOLD, "0.4 ms", false) == 0.0f);
   CHECK(parseTime(HOLD, "0", false) == 0.0f);
   CHECK_FALSE(parseTime(PLAIN, "abc", false).has_value());
 
@@ -221,9 +249,9 @@ TEST_CASE_FIXTURE(EnvModelFixture, "SetTimeSync переводит все вре
   CHECK(this->get("attack") == synced);
 
   REQUIRE(this->model->apply(SetTimeSync{ this->env, "sync", 0.0f, 120.0f }).has_value());
-  CHECK(text("attack") == "0.250 s");
+  CHECK(text("attack") == "250 ms");
   CHECK(toSeconds(*attack.timeScale, this->get("attack"), false, 120.0f) == doctest::Approx(0.25f));
-  CHECK(text("release") == "0.001 s");
+  CHECK(text("release") == "1.0 ms");
 
   // Обычная правка переключателя ничего не переводит
   const float before = this->get("attack");

@@ -6,7 +6,7 @@ const char* const EDITOR_DOCUMENT = R"RML(
 <head>
 <title>SIN-T</title>
 <style>
-  body, div, wire-layer, knob, value-field, wave-screen, filter-screen { display: block; }
+  body, div, wire-layer, knob, value-field, wave-screen, filter-screen, env-screen { display: block; }
   input { display: inline-block; }
 
   /*
@@ -263,6 +263,21 @@ R"RML(
   .key-0 { left: 2rem; }
   .key-1 { left: 7rem; }
   .key-2 { left: 12rem; }
+
+  /*
+    ENV (D-144): над экраном слева переключатель BPM/MS из двух половин (справа порт выхода), горит выбранная. Экран тянут мышью за узлы и ручки изгиба
+  */
+  .env-options { display: flex; flex-direction: row; justify-content: flex-start; height: 20rem; margin-bottom: 4rem; }
+  .sync-switch {
+    display: flex; flex-direction: row; height: 20rem; padding: 0 3rem; box-sizing: border-box;
+    decorator: plate(button 2rem none); cursor: pointer;
+  }
+  .sync-switch:hover { decorator: plate(button-hover 2rem none); }
+  .sync-switch:active { decorator: plate(button-active 2rem none); }
+  .sync-option { padding: 0 4rem; line-height: 20rem; font-size: 9rem; font-weight: 600; color: #5d6572; }
+  .sync-switch .sync-ms, .sync-switch.is-on .sync-bpm { color: #9fc4f5; }
+  .sync-switch.is-on .sync-ms { color: #5d6572; }
+  .env-screen { height: 70rem; cursor: pointer; drag: drag; }
 
   /*
     Порт — гнездо в металле (D-100): оправа с фаской, свет сверху слева, внутри цветной сердечник.

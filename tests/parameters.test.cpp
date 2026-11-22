@@ -653,7 +653,7 @@ TEST_CASE("Переключатель BPM/ms из редактора перев�
   };
 
   fixture.apply(SetParameter{ env, "attack", envTime("attack", 0.26f) });
-  CHECK(text(attack) == "0.260 s");
+  CHECK(text(attack) == "260 ms");
 
   fixture.instance()->hostTempo = 60.0f;
   fixture.rescans.clear();
@@ -685,7 +685,7 @@ TEST_CASE("Переключатель BPM/ms из редактора перев�
 
   // Отмена возвращает точное время, а не округлённое до ступени
   REQUIRE(my_plug_undo(fixture.instance()));
-  CHECK(text(attack) == "0.260 s");
+  CHECK(text(attack) == "260 ms");
 }
 
 TEST_CASE("Автоматизация переключателя BPM/ms тоже переводит время (D-141)") {

@@ -18,6 +18,7 @@ namespace {
   constexpr int RIGHT_BUTTON = 1;
   constexpr float WIRE_TOLERANCE = 6.0f;
   constexpr float NEW_ROUTE_DEPTH = 0.5f;
+  constexpr float ENV_PICK_DISTANCE = 2.0f; // Столько dp мышь проходит, прежде чем выбрать одну из ручек на одном месте
   constexpr float FREE_POSITION_STEP = 28.0f;
 
   constexpr Rml::EventId LISTENED_EVENTS[] = {
@@ -292,6 +293,7 @@ void EditorView::handleMouseDown(Rml::Event& event) {
   const bool isCanvas = target == this->canvas || target == this->world;
 
   if (button == LEFT_BUTTON) {
+    this->pressPoint = mouse;
     this->focusOnPress(target, event.GetParameter("shift_key", 0) != 0);
 
     if (isCanvas) {
@@ -331,6 +333,8 @@ void EditorView::handleMouseMove(Rml::Event& event) {
 
   if (this->camera.isPanning()) {
     this->camera.movePan(this->mouse);
+  } else if (this->drag.kind == DRAG_KIND::NONE) {
+    this->hoverEnv(event.GetTargetElement());
   }
 }
 
@@ -387,6 +391,22 @@ void EditorView::handleDoubleClick(Rml::Event& event) {
   }
 
   Rml::Element* target = event.GetTargetElement();
+
+  // Ручка изгиба на экране ENV возвращает прямую (D-144)
+  if (const EnvScreenView* env = this->scene.findEnvScreen(target)) {
+    const ModuleInstance* module = this->backend.getModel().findModule(env->module);
+
+    for (const ENV_HANDLE handle : env->screen->findHandles(this->readMouse(event))) {
+      const ParameterDescriptor* parameter = module ? findByKey(module->descriptor->parameters, getEnvHandleParameter(handle)) : nullptr;
+
+      if (parameter && isEnvCurveHandle(handle)) {
+        this->setParameterOnce(env->module, parameter->key, this->backend.getDefaultValue(env->module, *parameter));
+        break;
+      }
+    }
+
+    return;
+  }
 
   if (const KnobView* view = this->scene.findKnob(target)) {
     this->setParameterOnce(view->module, view->parameter->key, this->backend.getDefaultValue(view->module, *view->parameter));
@@ -483,6 +503,14 @@ void EditorView::handleDragStart(Rml::Event& event) {
       this->drag.value = view->knob->getValue();
       this->backend.beginGesture(view->module, view->parameter->key);
     }
+  } else if (kind == "env") {
+    this->startEnvDrag(element);
+
+    // Путь от нажатия до начала перетаскивания тоже считается: короткий рывок не теряется
+    if (this->drag.kind == DRAG_KIND::ENV) {
+      this->drag.lastMouse = this->pressPoint;
+      this->handleDrag(event);
+    }
   } else if (kind == "wire") {
     this->startWireDrag(element);
   } else if (kind == "depth") {
@@ -556,6 +584,21 @@ void EditorView::handleDrag(Rml::Event& event) {
       this->setDepthFromMouse(mouse.x);
       break;
 
+    case DRAG_KIND::ENV:
+      if (!this->drag.envHandle) {
+        const Rml::Vector2f moved = mouse - this->pressPoint;
+
+        if (std::max(std::fabs(moved.x), std::fabs(moved.y)) < ENV_PICK_DISTANCE * scale) {
+          break;
+        }
+
+        // Ctrl берёт более поздний из узлов на одном месте: так Hold вытягивается из нуля
+        this->takeEnvHandle(pickEnvHandle(this->drag.envCandidates, moved, event.GetParameter("ctrl_key", 0) != 0));
+      }
+
+      this->moveEnvHandle(mouse, delta, event.GetParameter("ctrl_key", 0) != 0);
+      break;
+
     case DRAG_KIND::NONE:
       break;
   }
@@ -596,6 +639,18 @@ void EditorView::endDrag(bool isCommit) {
     case DRAG_KIND::WIRE:
       this->clearLegalTargets();
       this->draft->clearDraft();
+      break;
+
+    case DRAG_KIND::ENV:
+      for (const std::string& parameter : this->drag.envGestures) {
+        this->backend.endGesture(this->drag.envModule, parameter);
+      }
+
+      if (const EnvScreenView* view = this->scene.findEnvScreen(this->drag.envModule)) {
+        view->screen->setFrozen(false);
+        view->screen->setHighlight(std::nullopt);
+      }
+
       break;
 
     case DRAG_KIND::DEPTH:
@@ -942,6 +997,126 @@ void EditorView::stepParameter(ModuleId module, const std::string& parameter, in
   const int next = ((index + step) % count + count) % count;
 
   this->setParameterOnce(module, parameter, descriptor.minValue + (float)next);
+}
+
+/**
+ * Нажатие на экран ENV: ручки под мышью. Пусто — перетаскивания нет, блок тоже не едет
+ */
+void EditorView::startEnvDrag(Rml::Element* element) {
+  const EnvScreenView* view = this->scene.findEnvScreen(element);
+
+  if (!view) {
+    return;
+  }
+
+  std::vector<ENV_HANDLE> candidates = view->screen->findHandles(this->pressPoint);
+
+  if (candidates.empty()) {
+    return;
+  }
+
+  // Перетаскивание — один шаг отмены, даже когда узел меняет и Decay, и Sustain
+  this->drag.action.emplace(this->backend);
+  this->drag.kind = DRAG_KIND::ENV;
+  this->drag.envModule = view->module;
+  this->drag.envCandidates = std::move(candidates);
+  view->screen->setFrozen(true);
+
+  if (this->drag.envCandidates.size() == 1) {
+    this->takeEnvHandle(this->drag.envCandidates.front());
+  }
+}
+
+void EditorView::takeEnvHandle(ENV_HANDLE handle) {
+  const ModuleInstance* module = this->backend.getModel().findModule(this->drag.envModule);
+  const ParameterDescriptor* parameter = module ? findByKey(module->descriptor->parameters, getEnvHandleParameter(handle)) : nullptr;
+
+  if (!parameter) {
+    return;
+  }
+
+  this->drag.envHandle = handle;
+  this->drag.value = toNormalized(*parameter, module->parameters.at(parameter->key));
+  this->drag.envGestures.push_back(parameter->key);
+
+  if (handle == ENV_HANDLE::DECAY) {
+    this->drag.envGestures.push_back("sustain");
+  }
+
+  for (const std::string& key : this->drag.envGestures) {
+    this->backend.beginGesture(this->drag.envModule, key);
+  }
+
+  if (const EnvScreenView* view = this->scene.findEnvScreen(this->drag.envModule)) {
+    view->screen->setHighlight(handle);
+  }
+}
+
+/**
+ * Узел идёт за мышью: время стадии из его места на экране, в режиме BPM ближайшая ступень (D-144).
+ * Ручка изгиба копит сдвиг мыши, как ручка параметра: вверх и вниз, с Ctrl тоньше
+ */
+void EditorView::moveEnvHandle(Rml::Vector2f mouse, Rml::Vector2f delta, bool isFine) {
+  const ModuleInstance* module = this->backend.getModel().findModule(this->drag.envModule);
+  const EnvScreenView* view = this->scene.findEnvScreen(this->drag.envModule);
+
+  if (!module || !view || !this->drag.envHandle) {
+    return;
+  }
+
+  const ENV_HANDLE handle = *this->drag.envHandle;
+  const ModuleId id = module->id;
+  const ParameterDescriptor& parameter = *findByKey(module->descriptor->parameters, getEnvHandleParameter(handle));
+
+  if (isEnvCurveHandle(handle)) {
+    const float change = -delta.y / this->camera.getScale() / KNOB_DRAG_RANGE * getEnvCurveDirection(handle);
+    const float position = std::clamp(this->drag.value + change * (isFine ? FINE_FACTOR : 1.0f), 0.0f, 1.0f);
+
+    if (position != this->drag.value) {
+      this->drag.value = position;
+      this->report(this->backend.apply(SetParameter{ id, parameter.key, toReal(parameter, position) }));
+    }
+
+    return;
+  }
+
+  const EnvShape shape = readEnvShape(module->parameters, ENV_SCREEN_TEMPO);
+  const Rml::Vector2f point = view->screen->toScreen(mouse);
+  const float seconds = findEnvStageTime(shape, view->screen->getSpan(), handle, std::clamp(point.x, 0.0f, 1.0f));
+  const float time = findTimePosition(*parameter.timeScale, seconds, shape.isSynced, ENV_SCREEN_TEMPO);
+  const float sustain = std::clamp(point.y, 0.0f, 1.0f);
+  const bool isTimeChanged = time != module->parameters.at(parameter.key);
+  const bool isSustainChanged = handle == ENV_HANDLE::DECAY && sustain != module->parameters.at("sustain");
+
+  if (isTimeChanged) {
+    this->report(this->backend.apply(SetParameter{ id, parameter.key, time }));
+  }
+
+  if (isSustainChanged) {
+    this->report(this->backend.apply(SetParameter{ id, "sustain", sustain }));
+  }
+}
+
+/**
+ * Подсветка ручки под мышью: видно, что её можно взять. С ушедшего экрана подсветка снимается
+ */
+void EditorView::hoverEnv(Rml::Element* target) {
+  const EnvScreenView* view = this->scene.findEnvScreen(target);
+
+  if (this->hoveredEnv && (!view || view->module != *this->hoveredEnv)) {
+    if (const EnvScreenView* left = this->scene.findEnvScreen(*this->hoveredEnv)) {
+      left->screen->setHighlight(std::nullopt);
+    }
+
+    this->hoveredEnv.reset();
+  }
+
+  if (view) {
+    const std::vector<ENV_HANDLE> handles = view->screen->findHandles(this->mouse);
+
+    view->screen->setHighlight(handles.empty() ? std::nullopt : std::optional(handles.front()));
+    this->hoveredEnv = view->module;
+  }
 }
 
 void EditorView::setDepthFromMouse(float mouseX) {

@@ -134,6 +134,7 @@ if(SINT_BUILD_GUI)
     gui/editorScene/editorScene.cpp
     gui/editorView/editorView.cpp
     gui/elementTools/elementTools.cpp
+    gui/envScreen/envScreen.cpp
     gui/graphLayout/graphLayout.cpp
     gui/keyboardLayout/keyboardLayout.cpp
     gui/filterScreen/filterScreen.cpp
@@ -279,6 +280,7 @@ if(SINT_BUILD_TESTS)
     add_executable(sint_gui_tests
       tests/gui/main.cpp
       tests/gui/editor.test.cpp
+      tests/gui/envFace.test.cpp
       tests/gui/filterFace.test.cpp
       tests/gui/gridDecorator.test.cpp
       tests/gui/keyboardLayout.test.cpp

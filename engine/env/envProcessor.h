@@ -6,6 +6,34 @@
 extern const ModuleDescriptor ENV_DESCRIPTOR;
 
 /**
+ * Огибающая для экрана (D-144): время стадий в секундах, уровень Sustain 0..1, изгибы стадий -1..1
+ */
+struct EnvShape {
+  float attack = 0.0f;
+  float hold = 0.0f;
+  float decay = 0.0f;
+  float sustain = 0.0f;
+  float release = 0.0f;
+  float attackCurve = 0.0f;
+  float decayCurve = 0.0f;
+  float releaseCurve = 0.0f;
+  bool isSynced = false;
+
+  bool operator==(const EnvShape&) const = default;
+};
+
+/**
+ * Огибающая из значений параметров модуля. Время в режиме BPM — по темпу tempo
+ */
+EnvShape readEnvShape(const ParameterValues& values, float tempo);
+
+/**
+ * Форма стадии, как её слышно: доля пройденного пути 0..1 через долю времени 0..1. Кривая больше нуля
+ * проходит путь быстрее в начале, меньше нуля — в конце. Концы на месте, поэтому стадии стыкуются без скачка
+ */
+float shapeEnvStage(float position, float curve);
+
+/**
  * Огибающая AHDSR: Hold держит вершину между атакой и спадом (D-132). У стадий своя кривая, по умолчанию
  * линейная (D-049). Время стадий в секундах или в долях такта (D-138). Запускается сбросом, а отпускание видит по gate
  */
