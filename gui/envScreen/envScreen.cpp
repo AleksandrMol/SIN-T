@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
+#include <numeric>
 
 #include "../colorTools/colorTools.h"
 #include "../elementTools/elementTools.h"
@@ -11,8 +13,35 @@
 namespace {
   constexpr int STEPS = 32;
 
-  // Отступ огибающей от краёв экрана, dp: узлы на краю видны целиком
+  // Отступ огибающей от краёв экрана, dp: узлы на краю видны целиком. Снизу полоса под подписи сетки,
+  // иначе подпись наползает на конец отпускания. Те же отступы у слоя подписей в стилях
   constexpr float MARGIN = 6.0f;
+  constexpr float LABEL_STRIP = 12.0f;
+
+  /**
+   * Область огибающей внутри экрана, пиксели от угла элемента
+   */
+  struct Plot {
+    Rml::Vector2f origin;
+    Rml::Vector2f extent;
+
+    Rml::Vector2f toPixel(Rml::Vector2f point) const {
+      return { this->origin.x + point.x * this->extent.x, this->origin.y + (1.0f - point.y) * this->extent.y };
+    }
+
+    Rml::Vector2f fromPixel(Rml::Vector2f pixel) const {
+      return { (pixel.x - this->origin.x) / this->extent.x, 1.0f - (pixel.y - this->origin.y) / this->extent.y };
+    }
+  };
+
+  Plot getPlot(Rml::Vector2f size, float scale) {
+    const float margin = MARGIN * scale;
+
+    return {
+      { margin, margin },
+      { std::max(size.x - 2.0f * margin, 1.0f), std::max(size.y - 2.0f * margin - LABEL_STRIP * scale, 1.0f) },
+    };
+  }
 
   // Радиус попадания мышью в ручку и запас, в котором соседние ручки считаются одним местом, dp
   constexpr float HIT_RADIUS = 7.0f;
@@ -23,13 +52,19 @@ namespace {
   constexpr float HIGHLIGHT_RADIUS = 4.5f;
 
   constexpr float MAX_GRID_LINES = 8.0f;
+  constexpr size_t MAX_LABELS = 4;
+
+  // Подпись правее этой доли ширины вылезла бы за экран: текст идёт вправо от линии
+  constexpr float LAST_LABEL_X = 0.8f;
+
+  // Ручка правее края на столько уже не видна
+  constexpr float EDGE = 1e-4f;
 
   // Запас над огибающей при подборе масштаба: узел последней стадии можно потянуть дальше
   constexpr float SPAN_HEADROOM = 1.1f;
   constexpr float MIN_SPAN = 0.01f;
 
   const Rml::Colourb GRID_COLOR = withAlpha(ACCENT_COLOR, 26);
-  const Rml::Colourb SUSTAIN_COLOR = withAlpha(ACCENT_COLOR, 14);
   const Rml::Colourb FILL_COLOR = withAlpha(ACCENT_COLOR, 72);
   const Rml::Colourb FILL_EDGE_COLOR = withAlpha(ACCENT_COLOR, 12);
   const Rml::Colourb GLOW_COLOR = withAlpha(ACCENT_COLOR, 70);
@@ -80,10 +115,63 @@ namespace {
   }
 
   /**
-   * Горизонталь 0..1 для времени от начала огибающей, без участка Sustain
+   * Горизонталь 0..1 для времени от начала огибающей
    */
   float toX(float seconds, float span) {
-    return seconds / span * (1.0f - ENV_SUSTAIN_WIDTH);
+    return seconds / span;
+  }
+
+  /**
+   * Число без лишних нулей: шаг сетки круглый, но во float у него хвост, поэтому сначала округление
+   */
+  std::string formatNumber(double value) {
+    char text[32];
+    const auto written = std::to_chars(text, text + sizeof(text), std::round(value * 1000.0) / 1000.0);
+
+    return std::string(text, written.ptr);
+  }
+
+  /**
+   * Время от начала огибающей в долях такта: шаг сетки BPM — четверть на степень двойки, поэтому дробь точная
+   */
+  std::string formatBars(size_t index, float step) {
+    const float bars = step / (4.0f * 60.0f / ENV_SCREEN_TEMPO);
+
+    // Меньше такта — дробью «3/8», дальше тактами «1 bar», «1.5 bars»
+    if (bars < 1.0f) {
+      const auto denominator = (uint64_t)std::lround(1.0f / bars);
+      const uint64_t divisor = std::gcd((uint64_t)index, denominator);
+
+      if (index < denominator) {
+        return std::to_string(index / divisor) + "/" + std::to_string(denominator / divisor);
+      }
+    }
+
+    const double total = (double)index * (double)bars;
+
+    return formatNumber(total) + (total == 1.0 ? " bar" : " bars");
+  }
+
+  std::string formatSeconds(double seconds) {
+    return seconds < 0.9995 ? formatNumber(seconds * 1000.0) + " ms" : formatNumber(seconds) + " s";
+  }
+
+  /**
+   * Линия до правого края экрана: отрезок через край режется в точке на краю, дальше ничего
+   */
+  void clipRight(std::vector<Rml::Vector2f>& points) {
+    for (size_t index = 1; index < points.size(); index++) {
+      const Rml::Vector2f from = points[index - 1];
+      const Rml::Vector2f to = points[index];
+
+      if (to.x > 1.0f) {
+        const float part = (1.0f - from.x) / (to.x - from.x);
+
+        points.resize(index);
+        points.push_back({ 1.0f, from.y + (to.y - from.y) * part });
+        return;
+      }
+    }
   }
 }
 
@@ -110,8 +198,27 @@ float getEnvGridStep(const EnvShape& shape, float span) {
   return roundUp(span / MAX_GRID_LINES, shape.isSynced);
 }
 
+std::vector<EnvGridLabel> getEnvGridLabels(const EnvShape& shape, float span) {
+  const float step = getEnvGridStep(shape, span);
+  const auto lines = (size_t)std::floor(span / step + EDGE);
+  const size_t every = std::max<size_t>((lines + MAX_LABELS - 1) / MAX_LABELS, 1);
+  std::vector<EnvGridLabel> labels;
+
+  for (size_t index = every; index <= lines; index += every) {
+    const float x = toX((float)index * step, span);
+
+    if (x > LAST_LABEL_X) {
+      break;
+    }
+
+    labels.push_back({ x, shape.isSynced ? formatBars(index, step) : formatSeconds((double)index * (double)step) });
+  }
+
+  return labels;
+}
+
 float getEnvReleaseStart(const EnvShape& shape, float span) {
-  return toX(shape.attack + shape.hold + shape.decay, span) + ENV_SUSTAIN_WIDTH;
+  return toX(shape.attack + shape.hold + shape.decay, span);
 }
 
 Rml::Vector2f getEnvHandlePoint(const EnvShape& shape, float span, ENV_HANDLE handle) {
@@ -171,11 +278,13 @@ std::vector<Rml::Vector2f> traceEnv(const EnvShape& shape, float span, int steps
     points.push_back({ releaseStart + toX(shape.release * part, span), shape.sustain * (1.0f - shapeEnvStage(part, shape.releaseCurve)) });
   }
 
+  clipRight(points);
+
   return points;
 }
 
 float findEnvStageTime(const EnvShape& shape, float span, ENV_HANDLE node, float x) {
-  const float seconds = x / (1.0f - ENV_SUSTAIN_WIDTH) * span;
+  const float seconds = x * span;
 
   switch (node) {
     case ENV_HANDLE::ATTACK:
@@ -188,7 +297,7 @@ float findEnvStageTime(const EnvShape& shape, float span, ENV_HANDLE node, float
       return std::max(seconds - shape.attack - shape.hold, 0.0f);
 
     case ENV_HANDLE::RELEASE:
-      return std::max((x - getEnvReleaseStart(shape, span)) / (1.0f - ENV_SUSTAIN_WIDTH) * span, 0.0f);
+      return std::max((x - getEnvReleaseStart(shape, span)) * span, 0.0f);
 
     default:
       return 0.0f;
@@ -253,7 +362,35 @@ void EnvScreen::setShape(const EnvShape& shape) {
     this->shape = shape;
     this->span = span;
     this->markDirty();
+    this->refreshLabels();
   }
+}
+
+/**
+ * Подписи лежат в слое с теми же отступами, что и огибающая: место подписи — просто процент его ширины.
+ * Слой создаётся при первой огибающей, а не в конструкторе: элементу нужен документ
+ */
+void EnvScreen::refreshLabels() {
+  std::vector<EnvGridLabel> labels = getEnvGridLabels(this->shape, this->span);
+
+  if (labels == this->labels && this->labelLayer) {
+    return;
+  }
+
+  if (!this->labelLayer) {
+    this->labelLayer = addElement(this, "div", "env-labels");
+  }
+
+  clearChildren(this->labelLayer);
+
+  for (const EnvGridLabel& label : labels) {
+    Rml::Element* text = addElement(this->labelLayer, "div", "env-label", label.text);
+
+    // Дробное число в тексте стилей RmlUi читает по локали процесса, поэтому свойство задаётся числом (D-069)
+    text->SetProperty(Rml::PropertyId::Left, Rml::Property(label.x * 100.0f, Rml::Unit::PERCENT));
+  }
+
+  this->labels = std::move(labels);
 }
 
 const EnvShape& EnvScreen::getShape() const {
@@ -287,20 +424,15 @@ std::optional<ENV_HANDLE> EnvScreen::getHighlight() const {
 }
 
 Rml::Vector2f EnvScreen::toScreen(Rml::Vector2f point) {
-  const float margin = MARGIN * getUnitScale(this);
-  const Rml::Vector2f size = this->GetBox().GetSize(Rml::BoxArea::Border);
-  const Rml::Vector2f local = point - this->GetAbsoluteOffset(Rml::BoxArea::Border);
-  const Rml::Vector2f extent(std::max(size.x - 2.0f * margin, 1.0f), std::max(size.y - 2.0f * margin, 1.0f));
+  const Plot plot = getPlot(this->GetBox().GetSize(Rml::BoxArea::Border), getUnitScale(this));
 
-  return { (local.x - margin) / extent.x, 1.0f - (local.y - margin) / extent.y };
+  return plot.fromPixel(point - this->GetAbsoluteOffset(Rml::BoxArea::Border));
 }
 
 Rml::Vector2f EnvScreen::toWindow(Rml::Vector2f point) {
-  const float margin = MARGIN * getUnitScale(this);
-  const Rml::Vector2f size = this->GetBox().GetSize(Rml::BoxArea::Border);
-  const Rml::Vector2f extent(size.x - 2.0f * margin, size.y - 2.0f * margin);
+  const Plot plot = getPlot(this->GetBox().GetSize(Rml::BoxArea::Border), getUnitScale(this));
 
-  return this->GetAbsoluteOffset(Rml::BoxArea::Border) + Rml::Vector2f(margin + point.x * extent.x, margin + (1.0f - point.y) * extent.y);
+  return this->GetAbsoluteOffset(Rml::BoxArea::Border) + plot.toPixel(point);
 }
 
 Rml::Vector2f EnvScreen::findHandleInWindow(ENV_HANDLE handle) {
@@ -322,7 +454,7 @@ std::vector<ENV_HANDLE> EnvScreen::findHandles(Rml::Vector2f point) {
     const Rml::Vector2f at = getEnvHandlePoint(this->shape, this->span, handle);
     const float distance = (this->toWindow(at) - point).Magnitude();
 
-    if (distance <= HIT_RADIUS * scale) {
+    if (at.x <= 1.0f + EDGE && distance <= HIT_RADIUS * scale) {
       hits.push_back({ handle, at.x, distance });
     }
   }
@@ -349,36 +481,21 @@ std::vector<ENV_HANDLE> EnvScreen::findHandles(Rml::Vector2f point) {
 }
 
 /**
- * Слои снизу вверх: участок Sustain, сетка времени, заливка под линией, свечение и линия, ручки изгиба, узлы.
- * Сетка идёт от начала огибающей и заново от начала отпускания: между ними Sustain без времени
+ * Слои снизу вверх: сетка времени через весь экран, вместе с полосой подписей, заливка под линией, свечение и линия, ручки изгиба, узлы. Подписи сетки — дочерние элементы поверх
  */
 void EnvScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
-  const float margin = MARGIN * scale;
-  const Rml::Vector2f extent(size.x - 2.0f * margin, size.y - 2.0f * margin);
-  const auto toPixel = [&](Rml::Vector2f point) {
-    return Rml::Vector2f(margin + point.x * extent.x, margin + (1.0f - point.y) * extent.y);
+  const Plot plot = getPlot(size, scale);
+  const auto toPixel = [&plot](Rml::Vector2f point) {
+    return plot.toPixel(point);
   };
-
-  const float sustainStart = getEnvHandlePoint(this->shape, this->span, ENV_HANDLE::DECAY).x;
-  const float releaseStart = getEnvReleaseStart(this->shape, this->span);
-
-  builder.addRectangle({ toPixel({ sustainStart, 0.0f }).x, 0.0f }, { toPixel({ releaseStart, 0.0f }).x, size.y }, SUSTAIN_COLOR);
 
   const float gridStep = toX(getEnvGridStep(this->shape, this->span), this->span);
 
-  const auto addGridLine = [&](float x) {
+  for (float x = gridStep; x <= 1.0f + EDGE; x += gridStep) {
     const float pixel = std::round(toPixel({ x, 0.0f }).x) + 0.5f;
     const Rml::Vector2f line[2] = { { pixel, 0.0f }, { pixel, size.y } };
 
     builder.addLine(line, scale, GRID_COLOR);
-  };
-
-  for (float x = 0.0f; x <= sustainStart + 1e-4f; x += gridStep) {
-    addGridLine(x);
-  }
-
-  for (float x = releaseStart; x <= 1.0f + margin / extent.x; x += gridStep) {
-    addGridLine(x);
   }
 
   std::vector<Rml::Vector2f> points;
@@ -407,10 +524,16 @@ void EnvScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
   builder.addLine(points, 1.6f * scale, LINE_COLOR);
 
   for (const ENV_HANDLE handle : ALL_HANDLES) {
+    const Rml::Vector2f point = getEnvHandlePoint(this->shape, this->span, handle);
+
+    if (point.x > 1.0f + EDGE) {
+      continue;
+    }
+
     const bool isLit = this->highlight == handle;
     const bool isCurve = isEnvCurveHandle(handle);
     const float radius = (isLit ? HIGHLIGHT_RADIUS : isCurve ? CURVE_RADIUS : NODE_RADIUS) * scale;
-    const Rml::Vector2f center = toPixel(getEnvHandlePoint(this->shape, this->span, handle));
+    const Rml::Vector2f center = toPixel(point);
 
     if (isLit) {
       builder.addRing({ .center = center, .outerRadius = radius + 3.0f * scale, .feather = 3.0f * scale, .steps = 24 }, single(HALO_COLOR), single(HALO_COLOR));

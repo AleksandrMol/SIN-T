@@ -265,7 +265,7 @@ R"RML(
   .key-2 { left: 12rem; }
 
   /*
-    ENV (D-144): над экраном слева переключатель BPM/MS из двух половин (справа порт выхода), горит выбранная. Экран тянут мышью за узлы и ручки изгиба
+    ENV (D-144, D-148): над экраном слева переключатель BPM/MS из двух половин (справа порт выхода), горит выбранная. Экран тянут мышью за узлы и ручки изгиба
   */
   .env-options { display: flex; flex-direction: row; justify-content: flex-start; height: 20rem; margin-bottom: 4rem; }
   .sync-switch {
@@ -277,7 +277,10 @@ R"RML(
   .sync-option { padding: 0 4rem; line-height: 20rem; font-size: 9rem; font-weight: 600; color: #5d6572; }
   .sync-switch .sync-ms, .sync-switch.is-on .sync-bpm { color: #9fc4f5; }
   .sync-switch.is-on .sync-ms { color: #5d6572; }
-  .env-screen { height: 70rem; cursor: pointer; drag: drag; }
+  .env-screen { position: relative; height: 70rem; cursor: pointer; drag: drag; }
+  /* Слой подписей с теми же отступами, что у огибающей на экране (MARGIN в envScreen): место подписи — процент ширины. Подписи в полосе под огибающей */
+  .env-labels { position: absolute; left: 6rem; right: 6rem; top: 0; bottom: 0; pointer-events: none; }
+  .env-label { position: absolute; bottom: 2rem; margin-left: 2rem; font-size: 8rem; color: #6d7684; white-space: nowrap; pointer-events: none; }
 
   /*
     Порт — гнездо в металле (D-100): оправа с фаской, свет сверху слева, внутри цветной сердечник.

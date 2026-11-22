@@ -1082,7 +1082,8 @@ void EditorView::moveEnvHandle(Rml::Vector2f mouse, Rml::Vector2f delta, bool is
 
   const EnvShape shape = readEnvShape(module->parameters, ENV_SCREEN_TEMPO);
   const Rml::Vector2f point = view->screen->toScreen(mouse);
-  const float seconds = findEnvStageTime(shape, view->screen->getSpan(), handle, std::clamp(point.x, 0.0f, 1.0f));
+  // Правее экрана время растёт дальше: узел утягивают за край, после отпускания масштаб покажет всё
+  const float seconds = findEnvStageTime(shape, view->screen->getSpan(), handle, std::max(point.x, 0.0f));
   const float time = findTimePosition(*parameter.timeScale, seconds, shape.isSynced, ENV_SCREEN_TEMPO);
   const float sustain = std::clamp(point.y, 0.0f, 1.0f);
   const bool isTimeChanged = time != module->parameters.at(parameter.key);

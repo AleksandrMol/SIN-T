@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "../../engine/env/envProcessor.h"
@@ -23,9 +24,6 @@ enum class ENV_HANDLE : uint8_t {
   RELEASE_CURVE,
 };
 
-// Доля ширины под Sustain: у него нет времени, поэтому он рисуется постоянной ширины (D-144)
-constexpr float ENV_SUSTAIN_WIDTH = 0.16f;
-
 // Темп, по которому экран рисует доли такта. Настоящего редактор не знает, а пропорции ступеней от темпа не зависят
 constexpr float ENV_SCREEN_TEMPO = 120.0f;
 
@@ -41,7 +39,23 @@ float fitEnvSpan(const EnvShape& shape);
 float getEnvGridStep(const EnvShape& shape, float span);
 
 /**
- * Где по горизонтали 0..1 начинается отпускание: после спада и участка Sustain
+ * Подпись сетки: где по горизонтали 0..1 и текст
+ */
+struct EnvGridLabel {
+  float x;
+  std::string text;
+
+  bool operator==(const EnvGridLabel&) const = default;
+};
+
+/**
+ * Подписи линий сетки (D-148): не больше четырёх, без нуля и без тех, что у правого края не поместятся.
+ * В режиме ms «250 ms», «1.5 s», в режиме BPM доли такта «1/4», «3/8», «1 bar», «1.5 bars»
+ */
+std::vector<EnvGridLabel> getEnvGridLabels(const EnvShape& shape, float span);
+
+/**
+ * Где по горизонтали 0..1 начинается отпускание: сразу в узле Sustain, в конце спада (D-148)
  */
 float getEnvReleaseStart(const EnvShape& shape, float span);
 
@@ -51,12 +65,14 @@ float getEnvReleaseStart(const EnvShape& shape, float span);
 Rml::Vector2f getEnvHandlePoint(const EnvShape& shape, float span, ENV_HANDLE handle);
 
 /**
- * Линия огибающей по тем же кривым, что и звук: x 0..1, y 0..1 снизу вверх. steps — отрезков на стадию
+ * Линия огибающей по тем же кривым, что и звук: x 0..1, y 0..1 снизу вверх. steps — отрезков на стадию.
+ * Что дальше правого края, обрезано краем: пока узел тянут, масштаб замер, и огибающая может не помещаться
  */
 std::vector<Rml::Vector2f> traceEnv(const EnvShape& shape, float span, int steps);
 
 /**
- * Время стадии узла в секундах, если узел поставить на x 0..1. Не меньше нуля
+ * Время стадии узла в секундах, если узел поставить на x. Правее экрана (x больше 1) время растёт дальше,
+ * поэтому узел можно утянуть за край. Не меньше нуля
  */
 float findEnvStageTime(const EnvShape& shape, float span, ENV_HANDLE node, float x);
 
@@ -101,7 +117,8 @@ class EnvScreen : public MeshElement {
     std::optional<ENV_HANDLE> getHighlight() const;
 
     /**
-     * Ручки под точкой окна, слева направо. Несколько, только если они почти на одном месте
+     * Ручки под точкой окна, слева направо. Несколько, только если они почти на одном месте.
+     * Ручки за правым краем не видны и не берутся
      */
     std::vector<ENV_HANDLE> findHandles(Rml::Vector2f point);
 
@@ -128,4 +145,10 @@ class EnvScreen : public MeshElement {
     float span = 1.0f;
     bool isFrozen = false;
     std::optional<ENV_HANDLE> highlight;
+
+    // Подписи сетки — текст RmlUi поверх сетки: перестраиваются только при смене масштаба или режима
+    Rml::Element* labelLayer = nullptr;
+    std::vector<EnvGridLabel> labels;
+
+    void refreshLabels();
 };

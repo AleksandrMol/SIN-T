@@ -286,24 +286,34 @@ TEST_CASE_FIXTURE(EnvFixture, "Мимо ручек экран не тянетс�
   CHECK_FALSE(this->screen()->getHighlight().has_value());
 }
 
-TEST_CASE("Огибающая на экране: стадии по времени, Sustain постоянной ширины, кривые как у звука") {
+TEST_CASE("Огибающая на экране: стадии по времени, отпускание сразу от узла Sustain, кривые как у звука (D-148)") {
   const EnvShape shape = makeShape();
   const float span = fitEnvSpan(shape);
 
   CHECK(span == 0.75f);
 
   const std::vector<Rml::Vector2f> line = traceEnv(shape, span, 8);
-  const float width = 1.0f - ENV_SUSTAIN_WIDTH;
+  const float width = 1.0f;
 
   CHECK(line.front().x == 0.0f);
   CHECK(line.front().y == 0.0f);
-  CHECK(line.back().x == doctest::Approx(0.65f / 0.75f * width + ENV_SUSTAIN_WIDTH));
+  CHECK(line.back().x == doctest::Approx(0.65f / 0.75f));
   CHECK(line.back().y == 0.0f);
 
   CHECK(getEnvHandlePoint(shape, span, ENV_HANDLE::ATTACK).x == doctest::Approx(0.1f / 0.75f * width));
   CHECK(getEnvHandlePoint(shape, span, ENV_HANDLE::HOLD).x == doctest::Approx(0.15f / 0.75f * width));
   CHECK(getEnvHandlePoint(shape, span, ENV_HANDLE::DECAY).y == 0.5f);
-  CHECK(getEnvReleaseStart(shape, span) - getEnvHandlePoint(shape, span, ENV_HANDLE::DECAY).x == doctest::Approx(ENV_SUSTAIN_WIDTH));
+  CHECK(getEnvReleaseStart(shape, span) == getEnvHandlePoint(shape, span, ENV_HANDLE::DECAY).x);
+
+  // Узел Sustain — точка на линии, за ним сразу спад отпускания, без ровного участка
+  const auto sustain = std::ranges::find_if(line, [&](Rml::Vector2f point) {
+    return point.x == getEnvHandlePoint(shape, span, ENV_HANDLE::DECAY).x && point.y == shape.sustain;
+  });
+
+  REQUIRE(sustain != line.end());
+  CHECK(std::next(sustain)->y == shape.sustain);
+  CHECK(std::next(sustain, 2)->y < shape.sustain);
+  CHECK(std::next(sustain, 2)->x > sustain->x);
 
   // Ручка изгиба на линии: середина стадии по тем же формулам, что и звук
   EnvShape curved = shape;
@@ -316,7 +326,7 @@ TEST_CASE("Огибающая на экране: стадии по времен�
   curved.releaseCurve = -0.5f;
   CHECK(getEnvHandlePoint(curved, span, ENV_HANDLE::DECAY_CURVE).y == doctest::Approx(1.0f - 0.5f * shapeEnvStage(0.5f, 0.5f)));
   CHECK(getEnvHandlePoint(curved, span, ENV_HANDLE::RELEASE_CURVE).y == doctest::Approx(0.5f * (1.0f - shapeEnvStage(0.5f, -0.5f))));
-  CHECK(getEnvHandlePoint(curved, span, ENV_HANDLE::RELEASE_CURVE).x == doctest::Approx(getEnvReleaseStart(shape, span) + 0.15f / span * width));
+  CHECK(getEnvHandlePoint(curved, span, ENV_HANDLE::RELEASE_CURVE).x == doctest::Approx(getEnvReleaseStart(shape, span) + 0.15f / span));
 
   // Линия проходит через ручки изгиба: середина стадии на линии
   const std::vector<Rml::Vector2f> bent = traceEnv(curved, span, 2);
@@ -335,6 +345,101 @@ TEST_CASE("Огибающая на экране: стадии по времен�
   CHECK(findEnvStageTime(shape, span, ENV_HANDLE::DECAY, getEnvHandlePoint(shape, span, ENV_HANDLE::DECAY).x) == doctest::Approx(0.2f));
   CHECK(findEnvStageTime(shape, span, ENV_HANDLE::RELEASE, getEnvHandlePoint(shape, span, ENV_HANDLE::RELEASE).x) == doctest::Approx(0.3f));
   CHECK(findEnvStageTime(shape, span, ENV_HANDLE::HOLD, 0.0f) == 0.0f);
+}
+
+TEST_CASE("Огибающая шире замершего масштаба обрезана правым краем, ручки за краем не рисуются и не берутся") {
+  EnvShape shape = makeShape();
+
+  shape.release = 2.0f;
+
+  const std::vector<Rml::Vector2f> line = traceEnv(shape, 1.0f, 8);
+
+  CHECK(line.back().x == 1.0f);
+  CHECK(line.back().y > 0.0f);
+  CHECK(std::ranges::all_of(line, [](Rml::Vector2f point) { return point.x <= 1.0f; }));
+  CHECK(getEnvHandlePoint(shape, 1.0f, ENV_HANDLE::RELEASE).x > 1.0f);
+
+  // Правее экрана время растёт дальше: узел можно утянуть за край
+  CHECK(findEnvStageTime(shape, 1.0f, ENV_HANDLE::ATTACK, 1.5f) == doctest::Approx(1.5f));
+}
+
+TEST_CASE("Подписи сетки: не больше четырёх, без нуля и правого края, в секундах или долях такта (D-148)") {
+  EnvShape shape = makeShape();
+
+  // 0,75 с, сетка по 0,1 с: подпись каждой второй линии
+  CHECK(getEnvGridLabels(shape, 0.75f) == std::vector<EnvGridLabel>{ { 0.2f / 0.75f, "200 ms" }, { 0.4f / 0.75f, "400 ms" }, { 0.6f / 0.75f, "600 ms" } });
+
+  CHECK(getEnvGridLabels(shape, 5.0f) == std::vector<EnvGridLabel>{ { 0.4f, "2 s" }, { 0.8f, "4 s" } });
+  CHECK(getEnvGridLabels(shape, 1.5f) == std::vector<EnvGridLabel>{ { 0.4f / 1.5f, "400 ms" }, { 0.8f / 1.5f, "800 ms" }, { 1.2f / 1.5f, "1.2 s" } });
+
+  for (const float span : { 0.01f, 0.015f, 0.75f, 1.5f, 7.5f, 50.0f }) {
+    CAPTURE(span);
+
+    const std::vector<EnvGridLabel> labels = getEnvGridLabels(shape, span);
+
+    CHECK(labels.size() >= 1);
+    CHECK(labels.size() <= 4);
+    CHECK(std::ranges::all_of(labels, [](const EnvGridLabel& label) { return label.x > 0.0f && label.x <= 0.8f; }));
+  }
+
+  // Такт при 120 BPM — 2 с. Половина такта: сетка по 1/16, подписи через линию
+  shape.isSynced = true;
+  CHECK(getEnvGridLabels(shape, 1.0f) == std::vector<EnvGridLabel>{ { 0.25f, "1/8" }, { 0.5f, "1/4" }, { 0.75f, "3/8" } });
+  CHECK(getEnvGridLabels(shape, 4.0f).front().text == "1/2");
+  CHECK(getEnvGridLabels(shape, 4.0f)[1].text == "1 bar");
+  CHECK(getEnvGridLabels(shape, 8.0f)[1].text == "2 bars");
+  CHECK(getEnvGridLabels(shape, 4.0f)[2].text == "1.5 bars");
+}
+
+TEST_CASE_FIXTURE(EnvFixture, "Подписи сетки на экране: текст поверх сетки, мышь проходит сквозь него") {
+  const auto labels = [this] {
+    std::vector<std::string> texts;
+    Rml::ElementList elements;
+
+    this->screen()->QuerySelectorAll(elements, ".env-label");
+
+    for (Rml::Element* element : elements) {
+      texts.push_back(element->GetInnerRML());
+    }
+
+    return texts;
+  };
+
+  const std::vector<EnvGridLabel> expected = getEnvGridLabels(this->screen()->getShape(), this->screen()->getSpan());
+
+  REQUIRE(labels().size() == expected.size());
+  CHECK(labels().front() == expected.front().text);
+
+  this->apply(SetParameter{ this->env, "sync", 1.0f });
+  CHECK(labels() != std::vector<std::string>{});
+  CHECK(labels().front().find('/') != std::string::npos);
+
+  // Ручка под подписью всё равно берётся
+  Rml::Element* label = this->screen()->QuerySelector(".env-label");
+
+  this->moveMouse(this->center(label));
+  CHECK(this->context->GetHoverElement() == this->screen());
+}
+
+TEST_CASE_FIXTURE(EnvFixture, "Узел, утянутый за правый край, удлиняет стадию, после отпускания огибающая снова на экране") {
+  const Rml::Vector2f end = this->handle(ENV_HANDLE::DECAY);
+  const float decay = findEnvStageTime(this->screen()->getShape(), this->screen()->getSpan(), ENV_HANDLE::DECAY, 1.6f);
+
+  this->moveMouse(end);
+  this->press();
+  this->moveMouse(this->at(0.9f, 0.5f));
+  this->moveMouse(this->at(1.6f, 0.5f));
+
+  // Пока тянут, масштаб замер: отпускание за краем, его не видно и не взять
+  CHECK(getEnvHandlePoint(this->screen()->getShape(), this->screen()->getSpan(), ENV_HANDLE::RELEASE).x > 1.0f);
+  CHECK(this->screen()->findHandles(this->handle(ENV_HANDLE::RELEASE)).empty());
+
+  this->release();
+
+  const EnvShape shape = this->screen()->getShape();
+
+  CHECK(shape.decay == doctest::Approx(decay).epsilon(0.02));
+  CHECK(getEnvHandlePoint(shape, this->screen()->getSpan(), ENV_HANDLE::RELEASE).x <= 1.0f);
 }
 
 TEST_CASE("Масштаб и сетка: круглые секунды в режиме ms, доли такта в режиме BPM") {
