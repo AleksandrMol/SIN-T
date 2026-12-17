@@ -65,20 +65,9 @@ float getEnvReleaseStart(const EnvShape& shape, float span);
 Rml::Vector2f getEnvHandlePoint(const EnvShape& shape, float span, ENV_HANDLE handle);
 
 /**
- * Живой указатель (D-136): показания ENV от звука. Положение — номер стадии и пройденная доля, как в ENV_POSITION_READOUT
+ * Горизонтальная координата линии ENV в долях ширины экрана (D-149)
  */
-struct EnvPointer {
-  float position;
-  float value;
-
-  bool operator==(const EnvPointer&) const = default;
-};
-
-/**
- * Точка указателя на экране: x 0..1 по ширине, y 0..1 снизу вверх. По горизонтали он идёт по стадиям нарисованной
- * огибающей, а по вертикали показывает настоящее значение: при модуляции или отпускании посреди атаки он сходит с линии
- */
-Rml::Vector2f getEnvPointerPoint(const EnvShape& shape, float span, const EnvPointer& pointer);
+float getEnvPointerX(const EnvShape& shape, float span, float position);
 
 /**
  * Линия огибающей по тем же кривым, что и звук: x 0..1, y 0..1 снизу вверх. steps — отрезков на стадию.
@@ -129,8 +118,8 @@ class EnvScreen : public MeshElement {
     /**
      * Живой указатель. Пусто — огибающая стоит или модуль не в фокусе. Возвращает true, если экран изменился
      */
-    bool setPointer(std::optional<EnvPointer> pointer);
-    std::optional<EnvPointer> getPointer() const;
+    bool setPointer(std::optional<float> pointer);
+    std::optional<float> getPointer() const;
 
     /**
      * Подсвеченная ручка: под мышью или та, которую тянут
@@ -167,7 +156,7 @@ class EnvScreen : public MeshElement {
     float span = 1.0f;
     bool isFrozen = false;
     std::optional<ENV_HANDLE> highlight;
-    std::optional<EnvPointer> pointer;
+    std::optional<float> pointer;
 
     // Подписи сетки — текст RmlUi поверх сетки: перестраиваются только при смене масштаба или режима
     Rml::Element* labelLayer = nullptr;

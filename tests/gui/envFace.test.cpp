@@ -491,13 +491,13 @@ TEST_CASE_FIXTURE(EnvFixture, "Указатель ENV следует за зву
   this->click(this->blockTitle(this->env));
   REQUIRE(this->screen()->getPointer());
   this->frame(); // Завершаем обновление матрицы после смены фокуса
-  const EnvPointer first = *this->screen()->getPointer();
+  const float first = *this->screen()->getPointer();
   CHECK_FALSE(this->view->update());
 
   engine.process(left.data(), right.data(), 256);
   CHECK(this->view->update());
   REQUIRE(this->screen()->getPointer());
-  CHECK(this->screen()->getPointer()->position > first.position);
+  CHECK(*this->screen()->getPointer() > first);
   CHECK_FALSE(this->view->update());
 
   this->click(this->blockTitle(this->findModule("oscillator")));
@@ -510,20 +510,20 @@ TEST_CASE_FIXTURE(EnvFixture, "Указатель ENV следует за зву
   this->plugin->deactivate(this->plugin);
 }
 
-TEST_CASE("Положение указателя ENV следует за длительностью стадий, высота берётся из звука") {
+TEST_CASE("Положение указателя ENV следует за длительностью стадий") {
   const EnvShape shape = makeShape();
   const auto check = [&](float position, float time) {
-    const auto point = getEnvPointerPoint(shape, 0.5f, { position, 0.17f });
+    const float x = getEnvPointerX(shape, 0.5f, position);
 
     CAPTURE(position);
-    CHECK(point.x == doctest::Approx(time / 0.5f));
-    CHECK(point.y == 0.17f);
+    CHECK(x == doctest::Approx(time / 0.5f));
   };
 
   check(0.5f, 0.05f);
   check(1.5f, 0.125f);
   check(2.5f, 0.25f);
   check(3.0f, 0.35f);
+  check(4.0f, 0.35f);
   check(4.5f, 0.50f);
   check(4.9f, 0.62f);
 }

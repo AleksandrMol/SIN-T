@@ -252,14 +252,13 @@ bool EditorScene::refreshReadouts(const std::set<ModuleId>& focus) {
   bool isChanged = false;
 
   for (const EnvScreenView& view : this->envScreens) {
-    std::optional<EnvPointer> pointer;
+    std::optional<float> pointer;
 
     if (focus.contains(view.module)) {
       const std::optional<float> position = this->backend.readReadout(view.module, ENV_POSITION_READOUT);
-      const std::optional<float> value = this->backend.readReadout(view.module, ENV_VALUE_READOUT);
 
-      if (position && value && *position >= 0.0f) {
-        pointer = EnvPointer{ *position, *value };
+      if (position && *position >= 0.0f) {
+        pointer = position;
       }
     }
 

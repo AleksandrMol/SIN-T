@@ -73,11 +73,7 @@ namespace {
   const Rml::Colourb CURVE_COLOR(127, 136, 150);
   const Rml::Colourb HIGHLIGHT_COLOR(230, 240, 255);
   const Rml::Colourb HALO_COLOR = withAlpha(ACCENT_COLOR, 90);
-  const Rml::Colourb POINTER_COLOR(255, 255, 255);
-  const Rml::Colourb POINTER_GLOW_COLOR = withAlpha(ACCENT_COLOR, 150);
-  const Rml::Colourb POINTER_TRACE_COLOR = withAlpha(LINE_COLOR, 60);
-
-  constexpr float POINTER_RADIUS = 2.5f;
+  const Rml::Colourb POINTER_COLOR = withAlpha(LINE_COLOR, 128);
 
   constexpr std::array<ENV_HANDLE, 7> ALL_HANDLES = {
     ENV_HANDLE::ATTACK,
@@ -257,28 +253,22 @@ Rml::Vector2f getEnvHandlePoint(const EnvShape& shape, float span, ENV_HANDLE ha
   return {};
 }
 
-Rml::Vector2f getEnvPointerPoint(const EnvShape& shape, float span, const EnvPointer& pointer) {
-  const float stage = std::floor(pointer.position);
-  const float part = std::clamp(pointer.position - stage, 0.0f, 1.0f);
-  const float decayStart = shape.attack + shape.hold;
-  const float y = std::clamp(pointer.value, 0.0f, 1.0f);
-
-  switch ((int)stage) {
-    case 0:
-      return { toX(shape.attack * part, span), y };
-
-    case 1:
-      return { toX(shape.attack + shape.hold * part, span), y };
-
-    case 2:
-      return { toX(decayStart + shape.decay * part, span), y };
-
-    case 3:
-      return { getEnvReleaseStart(shape, span), y };
-
-    default:
-      return { getEnvReleaseStart(shape, span) + toX(shape.release * (stage >= 4.0f ? part : 0.0f), span), y };
+float getEnvPointerX(const EnvShape& shape, float span, float position) {
+  if (position < 1.0f) {
+    return toX(shape.attack * position, span);
   }
+
+  if (position < 2.0f) {
+    return toX(shape.attack + shape.hold * (position - 1.0f), span);
+  }
+
+  if (position < 3.0f) {
+    return toX(shape.attack + shape.hold + shape.decay * (position - 2.0f), span);
+  }
+
+  const float release = std::clamp(position - 4.0f, 0.0f, 1.0f);
+
+  return getEnvReleaseStart(shape, span) + toX(shape.release * release, span);
 }
 
 std::vector<Rml::Vector2f> traceEnv(const EnvShape& shape, float span, int steps) {
@@ -452,7 +442,7 @@ std::optional<ENV_HANDLE> EnvScreen::getHighlight() const {
   return this->highlight;
 }
 
-bool EnvScreen::setPointer(std::optional<EnvPointer> pointer) {
+bool EnvScreen::setPointer(std::optional<float> pointer) {
   if (pointer == this->pointer) {
     return false;
   }
@@ -463,7 +453,7 @@ bool EnvScreen::setPointer(std::optional<EnvPointer> pointer) {
   return true;
 }
 
-std::optional<EnvPointer> EnvScreen::getPointer() const {
+std::optional<float> EnvScreen::getPointer() const {
   return this->pointer;
 }
 
@@ -536,11 +526,15 @@ void EnvScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
 
   const float gridStep = toX(getEnvGridStep(this->shape, this->span), this->span);
 
-  for (float x = gridStep; x <= 1.0f + EDGE; x += gridStep) {
+  const auto drawVertical = [&](float x, Rml::Colourb color) {
     const float pixel = std::round(toPixel({ x, 0.0f }).x) + 0.5f;
     const Rml::Vector2f line[2] = { { pixel, 0.0f }, { pixel, size.y } };
 
-    builder.addLine(line, scale, GRID_COLOR);
+    builder.addLine(line, scale, color);
+  };
+
+  for (float x = gridStep; x <= 1.0f + EDGE; x += gridStep) {
+    drawVertical(x, GRID_COLOR);
   }
 
   std::vector<Rml::Vector2f> points;
@@ -591,18 +585,11 @@ void EnvScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
     builder.addRing({ .center = center, .innerRadius = inner, .outerRadius = radius, .steps = 24 }, single(color), single(color));
   }
 
-  // Живой указатель поверх всего: тонкая вертикаль до низа, чтобы было видно время, и светящаяся точка на значении.
-  // За правым краем не рисуется, как и ручки
   if (this->pointer) {
-    const Rml::Vector2f point = getEnvPointerPoint(this->shape, this->span, *this->pointer);
+    const float x = getEnvPointerX(this->shape, this->span, *this->pointer);
 
-    if (point.x <= 1.0f + EDGE) {
-      const Rml::Vector2f center = toPixel(point);
-      const Rml::Vector2f trace[2] = { center, toPixel({ point.x, 0.0f }) };
-
-      builder.addLine(trace, scale, POINTER_TRACE_COLOR);
-      builder.addRing({ .center = center, .outerRadius = (POINTER_RADIUS + 4.0f) * scale, .feather = 4.0f * scale, .steps = 24 }, single(POINTER_GLOW_COLOR), single(POINTER_GLOW_COLOR));
-      builder.addRing({ .center = center, .outerRadius = POINTER_RADIUS * scale, .steps = 24 }, single(POINTER_COLOR), single(POINTER_COLOR));
+    if (x <= 1.0f + EDGE) {
+      drawVertical(x, POINTER_COLOR);
     }
   }
 }
