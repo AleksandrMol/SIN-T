@@ -54,6 +54,7 @@ struct ModulatorBinding {
   float* outputs;
   uint32_t outputCount;
   std::vector<ParameterBinding> parameters;
+  ReadoutCell* readouts = nullptr; // Ячейки показаний. Есть только в одной зоне модуля, иначе экраны мигали бы (D-145)
 };
 
 /**
@@ -84,14 +85,16 @@ enum class PARAMETER_UPDATE {
 
 /**
  * Пересчитывает модуляторы голоса в порядке зависимостей. Значения параметров модуляторов
- * меняются вместе с ними. Вызывается из аудиопотока
+ * меняются вместе с ними. Показания пишет только голос последней нажатой ноты, isReadoutVoice (D-137).
+ * Вызывается из аудиопотока
  */
 void runModulators(
   const VoiceModulation& modulation,
   const VoiceContext& context,
   uint32_t frames,
   float tempo,
-  PARAMETER_UPDATE update = PARAMETER_UPDATE::CHANGED
+  PARAMETER_UPDATE update = PARAMETER_UPDATE::CHANGED,
+  bool isReadoutVoice = true
 );
 
 /**
@@ -103,4 +106,4 @@ void updateParameters(const VoiceModulation& modulation, PARAMETER_UPDATE update
  * Готовит голос к новой ноте: модуляторы выдают начальные значения, параметры принимают их
  * сразу, без интерполяции от значений прошлой ноты. Вызывается из аудиопотока
  */
-void startModulation(const VoiceModulation& modulation, const VoiceContext& context, float tempo);
+void startModulation(const VoiceModulation& modulation, const VoiceContext& context, float tempo, bool isReadoutVoice = true);

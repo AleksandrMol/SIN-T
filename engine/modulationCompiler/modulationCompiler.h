@@ -19,6 +19,14 @@ void addParameterBases(const SynthModel& model, ParameterBases& bases, PlanExcha
 /**
  * Добавляет в собранный план модуляцию: порядок модуляторов и маршруты. Модулятор попадает в план,
  * только если от него цепочка маршрутов доходит до исполняемого модуля. Отключённый источник и
- * заглушка дают 0, маршруты на их параметры не действуют (D-021, D-040)
+ * заглушка дают 0, маршруты на их параметры не действуют (D-021, D-040).
+ * Показания модулятора пишет одна зона: главный граф, если он его считает, иначе генератор с меньшим ID.
+ * Иначе указатель на экране прыгал бы между экземплярами (D-145)
  */
-void compileModulation(const SynthModel& model, ModuleSlots& slots, ParameterBases& bases, ExecutionPlan& plan);
+void compileModulation(
+  const SynthModel& model,
+  ModuleSlots& slots,
+  ParameterBases& bases,
+  ExecutionPlan& plan,
+  const ReadoutTable* readouts = nullptr
+);

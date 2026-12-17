@@ -5,6 +5,12 @@
 
 extern const ModuleDescriptor ENV_DESCRIPTOR;
 
+// Показания ENV для живого указателя (D-136). Положение — номер стадии плюс пройденная доля стадии 0..1:
+// 0 атака, 1 Hold, 2 спад, 3 Sustain, 4 отпускание. Огибающая стоит — -1. Значение — выход 0..1
+constexpr const char* ENV_POSITION_READOUT = "position";
+constexpr const char* ENV_VALUE_READOUT = "value";
+constexpr float ENV_POSITION_IDLE = -1.0f;
+
 /**
  * Огибающая для экрана (D-144): время стадий в секундах, уровень Sustain 0..1, изгибы стадий -1..1
  */
@@ -63,6 +69,7 @@ class EnvProcessor : public ModuleProcessor {
     float holdFrames = 0.0f; // Сколько кадров вершина уже держится
 
     bool moveTo(float target, float seconds, float distance, float& frames);
+    float findPosition(float holdSeconds, float sustain) const;
     bool hold(float seconds, float& frames);
     float shapeLevel(const ModulationChunk& chunk, float sustain) const;
 };

@@ -88,9 +88,10 @@ class GeneratorProcessor : public ModuleProcessor {
       const PlanGenerator& plan,
       const ModulationClock& clock,
       uint32_t frames,
-      PARAMETER_UPDATE update
+      PARAMETER_UPDATE update,
+      bool isReadoutVoice
     );
-    void updateLastValues(const GraphPlan& subgraph);
+    void updateLastValues(const GraphPlan& subgraph, int last);
     bool areHoldersFinished(uint32_t slot, const GraphPlan& subgraph) const;
     void countSilence(uint32_t slot, const AudioBuffer& voice, uint32_t frames);
     void addVoice(uint32_t slot, const AudioBuffer& voice, AudioBuffer& output, uint32_t frames);

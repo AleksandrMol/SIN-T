@@ -103,6 +103,12 @@ class EditorScene final {
      */
     void refresh(const std::set<ModuleId>& heldModules);
 
+    /**
+     * Живые указатели экранов модуляторов (D-136): только у модулей в фокусе, остальные экраны без указателя.
+     * Возвращает true, если какой-то экран изменился: иначе кадр не нужен, и в простое их 0
+     */
+    bool refreshReadouts(const std::set<ModuleId>& focus);
+
     const std::vector<KnobView>& getKnobs() const;
     const std::vector<RouteView>& getRoutes() const;
     const std::map<ModuleId, Rml::Element*>& getBlocks() const;

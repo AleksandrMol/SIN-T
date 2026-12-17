@@ -2,7 +2,9 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -61,6 +63,12 @@ class EditorBackend {
      * Виден ли параметр хосту. Если слотов не хватило, он работает, но не автоматизируется (D-011)
      */
     virtual bool isExported(ModuleId module, const std::string& parameter) = 0;
+
+    /**
+     * Показание модуля от звука (D-145): указатель ENV, уровень метра. Пусто, если у модуля такого нет.
+     * Показание PEAK чтение забирает, поэтому одно показание читает одно место редактора
+     */
+    virtual std::optional<float> readReadout(ModuleId module, std::string_view key) = 0;
 
     /**
      * Буфер копирования модулей: текст части схемы (D-124). Пусто — копировать ещё нечего

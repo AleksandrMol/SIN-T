@@ -133,6 +133,11 @@ bool EditorView::update() {
     isChanged = true;
   }
 
+  // Указатели идут за звуком, а не за моделью, поэтому сверяются каждый тик. Перерисовка — только если указатель сдвинулся
+  if (this->scene.refreshReadouts(this->focus.get())) {
+    isChanged = true;
+  }
+
   const uint64_t revision = this->backend.getRevision();
 
   if (revision == this->seenRevision) {

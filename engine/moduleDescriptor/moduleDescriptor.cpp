@@ -58,10 +58,16 @@ std::expected<void, std::string> validateModule(const ModuleDescriptor& module) 
     validateKeys(module.outputs, "outputs"),
     validateKeys(module.modOutputs, "modOutputs"),
     validateKeys(module.parameters, "parameters"),
+    validateKeys(module.readouts, "readouts"),
   }) {
     if (!result) {
       return withLabel(result.error());
     }
+  }
+
+  // Ячейки выделяются заранее, а модуль пишет в них по номеру
+  if (module.readouts.size() > MAX_MODULE_READOUTS) {
+    return withLabel("показаний больше " + std::to_string(MAX_MODULE_READOUTS));
   }
 
   for (const ParameterDescriptor& parameter : module.parameters) {

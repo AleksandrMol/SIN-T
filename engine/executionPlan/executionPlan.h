@@ -8,6 +8,7 @@
 #include "../modelTypes/modelTypes.h"
 #include "../modulationPlan/modulationPlan.h"
 #include "../moduleProcessor/moduleProcessor.h"
+#include "../readoutTable/readoutTable.h"
 #include "../stubProcessor/stubProcessor.h"
 #include "../synthModel/synthModel.h"
 
@@ -88,6 +89,7 @@ struct PlanStep {
 struct StepBinding {
   ModuleProcessor* processor;
   const ParameterRamp* parameters;
+  ReadoutCell* readouts = nullptr; // Ячейки показаний модуля, если они есть
 };
 
 /**
@@ -103,6 +105,7 @@ struct GraphPlan {
   std::vector<std::vector<ModuleProcessor*>> processors; // [голос]: все состояния, для сброса
   const AudioBuffer* output;
   StubProcessor bypass; // Заменяет отключённые модули. Состояния нет, поэтому один на все шаги (D-040)
+  std::vector<ReadoutTarget> readouts; // Показания, которые пишет этот граф: без голосов им ставятся значения покоя
 };
 
 /**
@@ -127,6 +130,7 @@ struct ExecutionPlan {
   std::vector<ModuleProcessor*> sharedModulators; // Глобальные экземпляры общих модуляторов (D-005)
   std::map<ModuleId, std::span<BaseValue>> bases; // Адреса базовых значений всех модулей
   std::vector<SlotTarget> slotTargets; // Куда ведут слоты хоста: аудиопоток не видит таблицу модели (D-011)
+  std::vector<ReadoutTarget> idleReadouts; // Показания модулей, которые план не исполняет: с ним они встают в покой
 
   std::map<Connection, PlanFade> wireFades;
   std::map<ModuleId, PlanFade> moduleFades;
@@ -188,6 +192,7 @@ TransitionFades findFades(const SynthModel& previous, const SynthModel& next);
 
 /**
  * Собирает план главного графа и подграфов. Исполняются только модули, от которых сигнал доходит до выхода.
+ * Ячейки показаний план берёт из readouts: без таблицы модули их не пишут.
  * Отключённый модуль не исполняется и не меняет своё состояние, вместо него работает заглушка.
  * Состояния должны быть приведены в соответствие с моделью
  */
@@ -195,10 +200,18 @@ std::unique_ptr<ExecutionPlan> compilePlan(
   const SynthModel& model,
   ModuleSlots& slots,
   ParameterBases& bases,
-  const TransitionFades& fades = {}
+  const TransitionFades& fades = {},
+  const ReadoutTable* readouts = nullptr
 );
 
 /**
- * Исполняет граф для одного голоса. Вызывается из аудиопотока
+ * Исполняет граф для одного голоса. Показания пишет только голос последней нажатой ноты, isReadoutVoice (D-137).
+ * Вызывается из аудиопотока
  */
-void runGraph(const GraphPlan& graph, uint32_t voice, const ChunkSpan& span, const VoiceContext& context);
+void runGraph(
+  const GraphPlan& graph,
+  uint32_t voice,
+  const ChunkSpan& span,
+  const VoiceContext& context,
+  bool isReadoutVoice = true
+);

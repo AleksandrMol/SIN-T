@@ -3,10 +3,12 @@
 #include <atomic>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "../executionPlan/executionPlan.h"
 #include "../planExchange/planExchange.h"
+#include "../readoutTable/readoutTable.h"
 #include "../synthModel/synthModel.h"
 #include "../voicePool/voicePool.h"
 
@@ -129,6 +131,12 @@ class Engine {
      */
     void acknowledgeParameter(const SetParameter& command);
 
+    /**
+     * Показание модуля по ключу (D-145): указатель ENV, уровень метра. Пусто, если такого модуля или
+     * показания нет. Показание PEAK чтение забирает. Вызывается на главном потоке
+     */
+    std::optional<float> readReadout(ModuleId module, std::string_view key);
+
   private:
     // Главный поток
     float sampleRate = 44100.0f;
@@ -141,6 +149,7 @@ class Engine {
     std::optional<SynthModel> settling; // Во что превратится applied в конце перехода. Пусто — перехода нет
     uint64_t transitionGeneration = 0;
     std::vector<SlotTarget> slotTargets;
+    ReadoutTable readouts;
 
     // Общие для потоков
     std::atomic<bool> hasParameterRequests = false;
@@ -170,6 +179,7 @@ class Engine {
 
     void takePlan();
     void switchPlan(ExecutionPlan* next);
+    void writePlanIdleReadouts() const;
     void startReplacement(ExecutionPlan* next);
     void finishReplacement();
     void readParameterRequests();

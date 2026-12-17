@@ -88,15 +88,17 @@ void GeneratorProcessor::noteOn(
   this->silentFrames[slot] = 0;
   this->segmentStarts[slot] = position;
 
+  // Новая нота — самая поздняя: показания теперь пишет её голос (D-137)
   startModulation(
     plan.subgraph->modulation[slot],
     this->makeContext(slot, plan.parameters, clock.pitchBend),
-    clock.tempo
+    clock.tempo,
+    true
   );
 
   // Участок голоса заканчивается на границе сетки. Если нота попала на границу, участок начнётся сам
   if (position > 0) {
-    this->modulateVoice(slot, plan, clock, MAX_CHUNK_FRAMES - position, PARAMETER_UPDATE::CHANGED);
+    this->modulateVoice(slot, plan, clock, MAX_CHUNK_FRAMES - position, PARAMETER_UPDATE::CHANGED, true);
   }
 }
 
@@ -117,16 +119,22 @@ void GeneratorProcessor::modulateVoice(
   const PlanGenerator& plan,
   const ModulationClock& clock,
   uint32_t frames,
-  PARAMETER_UPDATE update
+  PARAMETER_UPDATE update,
+  bool isReadoutVoice
 ) {
   const VoiceModulation& modulation = plan.subgraph->modulation[slot];
+  const VoiceContext context = this->makeContext(slot, plan.parameters, clock.pitchBend);
 
-  runModulators(modulation, this->makeContext(slot, plan.parameters, clock.pitchBend), frames, clock.tempo, update);
+  runModulators(modulation, context, frames, clock.tempo, update, isReadoutVoice);
   updateParameters(modulation, update);
 }
 
 void GeneratorProcessor::modulateVoices(const PlanGenerator& plan, const ModulationClock& clock, PARAMETER_UPDATE update) {
   const std::vector<VoiceState>& voices = this->pool.getVoices();
+
+  // Голос, который отдаёт значения чужим зонам и пишет показания (D-004, D-137). Тишина ниже не освобождает
+  // голос, она только начинает его затухание, поэтому самый поздний голос за проход не меняется
+  const int last = this->pool.findLastPressed();
 
   for (uint32_t slot = 0; slot < voices.size(); slot++) {
     if (voices[slot].stage == VOICE_STAGE::IDLE) {
@@ -140,26 +148,30 @@ void GeneratorProcessor::modulateVoices(const PlanGenerator& plan, const Modulat
     }
 
     this->segmentStarts[slot] = 0;
-    this->modulateVoice(slot, plan, clock, MAX_CHUNK_FRAMES, update);
+    this->modulateVoice(slot, plan, clock, MAX_CHUNK_FRAMES, update, (int)slot == last);
   }
 
-  this->updateLastValues(*plan.subgraph);
+  this->updateLastValues(*plan.subgraph, last);
 }
 
 /**
- * Обновляет значения для глобальных получателей. Когда голосов нет, значение равно 0
+ * Обновляет значения для глобальных получателей. Когда голосов нет, значение равно 0, а показания встают в покой
  */
-void GeneratorProcessor::updateLastValues(const GraphPlan& subgraph) {
-  const int last = this->pool.findLastPressed();
-
+void GeneratorProcessor::updateLastValues(const GraphPlan& subgraph, int last) {
   if (last >= 0) {
     for (const ValueCopy& copy : subgraph.modulation[(size_t)last].lastValues) {
       *copy.target = *copy.source;
     }
-  } else {
-    for (const ValueCopy& copy : subgraph.modulation[0].lastValues) {
-      *copy.target = 0.0f;
-    }
+
+    return;
+  }
+
+  for (const ValueCopy& copy : subgraph.modulation[0].lastValues) {
+    *copy.target = 0.0f;
+  }
+
+  for (const ReadoutTarget& target : subgraph.readouts) {
+    writeIdleReadouts(target);
   }
 }
 
@@ -208,6 +220,7 @@ void GeneratorProcessor::process(const ProcessChunk& chunk) {
   std::fill_n(output.right.begin(), chunk.frames, 0.0f);
 
   const std::vector<VoiceState>& voices = this->pool.getVoices();
+  const int last = this->pool.findLastPressed();
 
   for (uint32_t slot = 0; slot < voices.size(); slot++) {
     const VoiceState& voice = voices[slot];
@@ -229,7 +242,7 @@ void GeneratorProcessor::process(const ProcessChunk& chunk) {
       .rampOffset = chunk.rampOffset - segmentStart,
       .rampFrames = MAX_CHUNK_FRAMES - segmentStart,
       .gridOffset = chunk.rampOffset,
-    }, context);
+    }, context, (int)slot == last);
 
     const AudioBuffer& voiceOutput = *chunk.subgraph->output;
 

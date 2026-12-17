@@ -3,6 +3,8 @@
 #include <array>
 #include <cstdint>
 
+#include "../readout/readout.h"
+
 // Максимальная длина куска обработки в сэмплах (D-008)
 constexpr uint32_t MAX_CHUNK_FRAMES = 32;
 
@@ -58,6 +60,7 @@ struct ProcessChunk {
   const ParameterRamp* parameters;
   const VoiceContext* voice;
   const GraphPlan* subgraph; // План подграфа. Есть только у генератора
+  ReadoutCell* readouts = nullptr; // Ячейки показаний в порядке описания. Пусто — писать некуда: голос не последний (D-137)
 
   /**
    * Значение на сэмпле куска. Зависит только от положения сэмпла на сетке, а не от того,
@@ -77,6 +80,7 @@ struct ModulationChunk {
   const VoiceContext* voice;
   float tempo; // BPM
   float* outputs; // Значения выходов модуляции на конце участка, в порядке описания
+  ReadoutCell* readouts = nullptr; // Ячейки показаний, как у ProcessChunk
 };
 
 /**

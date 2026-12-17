@@ -64,6 +64,7 @@ uint32_t Engine::countFadeChunks() const {
 void Engine::applyDirectly(const SynthModel& model) {
   syncModuleSlots(model, this->slots, this->sampleRate, &this->exchange);
   syncParameterBases(model, this->bases);
+  this->readouts.sync(model, &this->exchange);
 
   this->setApplied(model);
   this->desired = model;
@@ -75,7 +76,7 @@ void Engine::applyDirectly(const SynthModel& model) {
 }
 
 ExecutionPlan* Engine::buildPlan(const SynthModel& scheme, const TransitionFades& fades) {
-  std::unique_ptr<ExecutionPlan> compiled = compilePlan(scheme, this->slots, this->bases, fades);
+  std::unique_ptr<ExecutionPlan> compiled = compilePlan(scheme, this->slots, this->bases, fades, &this->readouts);
 
   compiled->slotTargets = this->slotTargets;
 
@@ -111,9 +112,12 @@ void Engine::replaceModel(const SynthModel& model) {
   // Старые планы ещё читают эти состояния, новое создаётся с нуля
   this->exchange.bury(std::exchange(this->slots, {}));
   this->exchange.bury(std::exchange(this->bases, {}));
+  // ID в новом пресете могут совпасть. Затухающий план должен писать только в свои ячейки.
+  this->exchange.bury(std::exchange(this->readouts, {}));
 
   syncModuleSlots(model, this->slots, this->sampleRate, &this->exchange);
   syncParameterBases(model, this->bases);
+  this->readouts.sync(model, &this->exchange);
 
   this->setApplied(model);
   this->desired = model;
@@ -147,6 +151,9 @@ void Engine::setLive(bool isLive) {
   if (this->exchange.take() || this->settling) {
     this->applyDirectly(*this->desired);
   }
+
+  // Звук остановился посреди ноты: указатели не должны замереть на её месте
+  this->readouts.writeIdle();
 }
 
 void Engine::update() {
@@ -225,6 +232,7 @@ void Engine::startTransition() {
 void Engine::publishPlan(const SynthModel& scheme, const TransitionFades& fades) {
   syncModuleSlots(scheme, this->slots, this->sampleRate, &this->exchange, SLOT_VALUES::KEEP);
   addParameterBases(scheme, this->bases, this->exchange);
+  this->readouts.sync(scheme, &this->exchange);
 
   ExecutionPlan* next = this->buildPlan(scheme, fades);
 
@@ -251,8 +259,17 @@ void Engine::reset() {
     processor->rewind();
   }
 
+  for (const ReadoutTarget& target : this->plan->main.readouts) {
+    writeIdleReadouts(target);
+  }
+
   // Процессоры голосов берутся из плана: таблицы генератора меняет главный поток
   for (const PlanGenerator& generator : this->plan->generators) {
+    // После reset хост может не прислать следующий блок. Сбрасываем показания сразу по текущему плану.
+    for (const ReadoutTarget& target : generator.subgraph->readouts) {
+      writeIdleReadouts(target);
+    }
+
     for (const std::vector<ModuleProcessor*>& voice : generator.subgraph->processors) {
       for (ModuleProcessor* processor : voice) {
         processor->rewind();
@@ -308,7 +325,17 @@ void Engine::switchPlan(ExecutionPlan* next) {
 
   this->plan = next;
   this->isPlanNew = true;
+  this->writePlanIdleReadouts();
   this->exchange.release(next->generation);
+}
+
+/**
+ * Модули, которые новый план не исполняет, больше не пишут показания: их указатели встают в покой
+ */
+void Engine::writePlanIdleReadouts() const {
+  for (const ReadoutTarget& target : this->plan->idleReadouts) {
+    writeIdleReadouts(target);
+  }
 }
 
 /**
@@ -328,6 +355,7 @@ void Engine::startReplacement(ExecutionPlan* next) {
 
   this->plan = next;
   this->isPlanNew = true;
+  this->writePlanIdleReadouts();
   this->startMainModulation();
   this->exchange.release((this->outgoing ? this->outgoing : next)->generation);
 }
@@ -487,6 +515,10 @@ void Engine::acknowledgeParameter(const SetParameter& command) {
   if (this->desired) {
     (void)this->desired->apply(command);
   }
+}
+
+std::optional<float> Engine::readReadout(ModuleId module, std::string_view key) {
+  return this->readouts.read(module, key);
 }
 
 void Engine::smoothBase(BaseValue& base, float target) {

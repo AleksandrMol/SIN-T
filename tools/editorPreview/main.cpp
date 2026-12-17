@@ -2,6 +2,7 @@
 // Запуск: sint_editor_preview <кадр.ppm> [--open] [--preset файл] [--scale 1.5] [--zoom шаги] [--resize ШxВ] [--hold секунды]
 // --zoom масштабирует холст на столько шагов Ctrl+= (отрицательные отдаляют)
 // --focus N ставит фокус на N первых модулей показанного графа
+// --note проигрывает начало ноты без вывода звука и оставляет указатель ENV на кадре
 // --right-click X,Y делает ПКМ в точке окна после остальных настроек: кадр с меню по месту
 // --hold держит окно открытым: за это время в него можно отправить события мыши снаружи
 // --bench БЛОКИxМАРШРУТЫ собирает большую схему и меряет путь от правки до готового кадра с настоящим OpenGL
@@ -10,6 +11,7 @@
 #include <X11/Xlib.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -68,6 +70,7 @@ int main(int argc, char** argv) {
   }
 
   bool isVoiceOpen = false;
+  bool playNote = false;
   double scale = 1.0;
   int holdMilliseconds = 0;
   int zoomSteps = 0;
@@ -82,6 +85,8 @@ int main(int argc, char** argv) {
   for (int index = 2; index < argc; index++) {
     if (!std::strcmp(argv[index], "--open")) {
       isVoiceOpen = true;
+    } else if (!std::strcmp(argv[index], "--note")) {
+      playNote = true;
     } else if (!std::strcmp(argv[index], "--preset") && index + 1 < argc) {
       presetPath = argv[++index];
     } else if (!std::strcmp(argv[index], "--scale") && index + 1 < argc) {
@@ -279,6 +284,34 @@ int main(int argc, char** argv) {
 
   pump(holdMilliseconds);
 
+  if (playNote && plugin->activate(plugin, 48000, 1, 384)) {
+    PluginWindow& window = my_plugin_get_editor_window(instance);
+    std::array<float, 384> left{}, right{};
+    std::vector<double> samples;
+
+    instance->engine.noteOn({ -1, 0, 0, 60 }, 1.0f);
+
+    // 40 шагов по 8 мс звука. Замеряем только работу редактора, без DSP и ожидания следующего тика.
+    for (int step = 0; step < 40; step++) {
+      instance->engine.process(left.data(), right.data(), 384);
+      const uint64_t before = window.getFrameCount();
+      const auto start = std::chrono::steady_clock::now();
+
+      timer->on_timer(plugin, s_timerId);
+
+      if (window.getFrameCount() != before) {
+        samples.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+      }
+
+      std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    }
+
+    std::ranges::sort(samples);
+    std::printf("Кадров при игре %zu из 40, медиана %.2f мс\n", samples.size(), samples.empty() ? 0.0 : samples[samples.size() / 2]);
+  } else {
+    playNote = false;
+  }
+
   // Окно рисует только при изменениях: за время простоя не должно появиться ни одного кадра
   PluginWindow& editor = my_plugin_get_editor_window(instance);
   const uint64_t framesBefore = editor.getFrameCount();
@@ -290,6 +323,9 @@ int main(int argc, char** argv) {
   pump(300);
 
   gui->destroy(plugin);
+  if (playNote) {
+    plugin->deactivate(plugin);
+  }
   plugin->destroy(plugin);
   XDestroyWindow(display, parent);
   XCloseDisplay(display);

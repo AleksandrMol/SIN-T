@@ -84,6 +84,8 @@ add_library(sint_engine STATIC
   engine/presetLibrary/presetLibrary.cpp
   engine/presetMigration/presetMigration.cpp
   engine/random/random.cpp
+  engine/readout/readout.cpp
+  engine/readoutTable/readoutTable.cpp
   engine/sessionState/sessionState.cpp
   engine/slotTable/slotInbox.cpp
   engine/slotTable/slotOutbox.cpp
@@ -241,6 +243,7 @@ if(SINT_BUILD_TESTS)
     tests/presetLibrary.test.cpp
     tests/presetMigration.test.cpp
     tests/random.test.cpp
+    tests/readouts.test.cpp
     tests/slotTable.test.cpp
     tests/synthModel.test.cpp
     tests/timeScale.test.cpp

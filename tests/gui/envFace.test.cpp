@@ -478,3 +478,52 @@ TEST_CASE("Ручки на одном месте: выбор по первому
   CHECK(getEnvCurveDirection(ENV_HANDLE::RELEASE_CURVE) == -1.0f);
   CHECK(getEnvCurveDirection(ENV_HANDLE::DECAY) == 0.0f);
 }
+
+TEST_CASE_FIXTURE(EnvFixture, "Указатель ENV следует за звуком только в фокусе и не запрашивает лишних кадров (D-136)") {
+  REQUIRE(this->plugin->activate(this->plugin, 48000, 1, 256));
+  Engine& engine = this->instance->engine;
+  std::array<float, 256> left{}, right{};
+  engine.noteOn({ -1, 0, 0, 60 }, 1.0f);
+  engine.process(left.data(), right.data(), 256);
+  this->frame();
+  CHECK_FALSE(this->screen()->getPointer());
+
+  this->click(this->blockTitle(this->env));
+  REQUIRE(this->screen()->getPointer());
+  this->frame(); // Завершаем обновление матрицы после смены фокуса
+  const EnvPointer first = *this->screen()->getPointer();
+  CHECK_FALSE(this->view->update());
+
+  engine.process(left.data(), right.data(), 256);
+  CHECK(this->view->update());
+  REQUIRE(this->screen()->getPointer());
+  CHECK(this->screen()->getPointer()->position > first.position);
+  CHECK_FALSE(this->view->update());
+
+  this->click(this->blockTitle(this->findModule("oscillator")));
+  CHECK_FALSE(this->screen()->getPointer());
+  this->click(this->blockTitle(this->env));
+  CHECK(this->screen()->getPointer().has_value());
+  this->plugin->reset(this->plugin);
+  this->frame();
+  CHECK_FALSE(this->screen()->getPointer());
+  this->plugin->deactivate(this->plugin);
+}
+
+TEST_CASE("Положение указателя ENV следует за длительностью стадий, высота берётся из звука") {
+  const EnvShape shape = makeShape();
+  const auto check = [&](float position, float time) {
+    const auto point = getEnvPointerPoint(shape, 0.5f, { position, 0.17f });
+
+    CAPTURE(position);
+    CHECK(point.x == doctest::Approx(time / 0.5f));
+    CHECK(point.y == 0.17f);
+  };
+
+  check(0.5f, 0.05f);
+  check(1.5f, 0.125f);
+  check(2.5f, 0.25f);
+  check(3.0f, 0.35f);
+  check(4.5f, 0.50f);
+  check(4.9f, 0.62f);
+}

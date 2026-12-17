@@ -78,6 +78,10 @@ bool PluginEditorBackend::isExported(ModuleId module, const std::string& paramet
   return this->instance->slots.findSlot(module, parameter).has_value();
 }
 
+std::optional<float> PluginEditorBackend::readReadout(ModuleId module, std::string_view key) {
+  return this->instance->engine.readReadout(module, key);
+}
+
 std::string PluginEditorBackend::getPresetName() {
   return this->instance->presetName;
 }

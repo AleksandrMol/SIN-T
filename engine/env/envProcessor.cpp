@@ -16,6 +16,10 @@ namespace {
   constexpr uint32_t PARAM_RELEASE_CURVE = 7;
   constexpr uint32_t PARAM_SYNC = 8;
 
+  // Индексы в порядке readouts из описания
+  constexpr uint32_t READOUT_POSITION = 0;
+  constexpr uint32_t READOUT_VALUE = 1;
+
   constexpr float MIN_TIME = 0.001f;
   constexpr float MAX_TIME = 10.0f;
 
@@ -131,6 +135,10 @@ const ModuleDescriptor ENV_DESCRIPTOR = {
       .choices = { "ms", "BPM" },
       .shortName = "Sync",
     },
+  },
+  .readouts = {
+    { .key = ENV_POSITION_READOUT, .idleValue = ENV_POSITION_IDLE },
+    { .key = ENV_VALUE_READOUT },
   },
   .isAllowedInPoly = true,
   .isVoiceModulator = true,
@@ -281,4 +289,49 @@ void EnvProcessor::modulate(const ModulationChunk& chunk) {
 
   this->output = this->shapeLevel(chunk, sustain);
   chunk.outputs[0] = this->output;
+
+  if (!chunk.readouts) {
+    return;
+  }
+
+  writeReadout(chunk.readouts, READOUT_POSITION, this->findPosition(seconds(PARAM_HOLD, HOLD_TIME), sustain));
+  writeReadout(chunk.readouts, READOUT_VALUE, this->output);
+}
+
+/**
+ * Где огибающая для указателя на экране: номер стадии и пройденная доля. Доля считается по линейному уровню,
+ * а не по времени: время стадии может меняться модуляцией, а уровень всегда знает, сколько пути пройдено
+ */
+float EnvProcessor::findPosition(float holdSeconds, float sustain) const {
+  const auto part = [](float value) {
+    return std::clamp(value, 0.0f, 1.0f);
+  };
+
+  switch (this->stage) {
+    case STAGE::ATTACK:
+      return part(this->level);
+
+    case STAGE::HOLD: {
+      const float holdFrames = holdSeconds * this->sampleRate;
+
+      return 1.0f + (holdFrames > 0.0f ? part(this->holdFrames / holdFrames) : 1.0f);
+    }
+
+    case STAGE::DECAY: {
+      const float range = 1.0f - sustain;
+
+      return 2.0f + (range > 0.0f ? part((1.0f - this->level) / range) : 1.0f);
+    }
+
+    case STAGE::SUSTAIN:
+      return 3.0f;
+
+    case STAGE::RELEASE:
+      return 4.0f + (this->releaseLevel > 0.0f ? part(1.0f - this->level / this->releaseLevel) : 1.0f);
+
+    case STAGE::IDLE:
+      break;
+  }
+
+  return ENV_POSITION_IDLE;
 }

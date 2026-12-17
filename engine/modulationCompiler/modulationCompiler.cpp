@@ -136,8 +136,13 @@ namespace {
 
   class ModulationCompiler {
     public:
-      ModulationCompiler(const SynthModel& model, ModuleSlots& slots, ParameterBases& bases, ExecutionPlan& plan)
-        : model(model), slots(slots), bases(bases), plan(plan) {
+      ModulationCompiler(
+        const SynthModel& model,
+        ModuleSlots& slots,
+        ParameterBases& bases,
+        ExecutionPlan& plan,
+        const ReadoutTable* readouts
+      ) : model(model), slots(slots), bases(bases), plan(plan), readouts(readouts) {
         this->zones[MAIN_ZONE] = { &plan.main, nullptr };
 
         for (const PlanGenerator& generator : plan.generators) {
@@ -155,6 +160,11 @@ namespace {
         }
 
         const std::set<Instance> sources = this->collectSources(executed);
+
+        // Экземпляры упорядочены по зоне, а у главного графа зона 0: первым попадается он
+        for (const Instance& source : sources) {
+          this->readoutZones.try_emplace(source.module, source.zone);
+        }
 
         for (const auto& [zone, info] : this->zones) {
           this->compileZone(zone, sources);
@@ -174,7 +184,9 @@ namespace {
       ModuleSlots& slots;
       ParameterBases& bases;
       ExecutionPlan& plan;
+      const ReadoutTable* readouts;
       std::map<ModuleId, Zone> zones;
+      std::map<ModuleId, ModuleId> readoutZones; // [модуль]: зона, которая пишет его показания
       std::map<ModuleId, std::set<std::pair<ModuleId, uint32_t>>> lastValues; // [генератор]: (модуль, выход)
 
       /**
@@ -343,12 +355,24 @@ namespace {
 
         graph.modulation.resize(graph.voices.size());
 
+        std::map<ModuleId, ReadoutCell*> cells;
+
+        for (const ModuleId id : order) {
+          ReadoutCell* moduleCells = this->readouts && this->readoutZones.at(id) == zone ? this->readouts->find(id) : nullptr;
+
+          if (moduleCells) {
+            cells[id] = moduleCells;
+            graph.readouts.push_back({ moduleCells, &this->model.findModule(id)->descriptor->readouts });
+          }
+        }
+
         for (uint32_t voice = 0; voice < graph.modulation.size(); voice++) {
           VoiceModulation& modulation = graph.modulation[voice];
           ModuleSlots& voiceSlots = this->getSlots(zone, voice);
 
           for (const ModuleId id : order) {
             ModuleSlot& slot = voiceSlots.at(id);
+            const auto moduleCells = cells.find(id);
 
             modulation.modulators.push_back({
               .processor = slot.processor.get(),
@@ -356,6 +380,7 @@ namespace {
               .outputs = slot.modOutputs.data(),
               .outputCount = (uint32_t)slot.modOutputs.size(),
               .parameters = this->bindParameters(id, zone, voice),
+              .readouts = moduleCells != cells.end() ? moduleCells->second : nullptr,
             });
           }
 
@@ -423,6 +448,12 @@ void addParameterBases(const SynthModel& model, ParameterBases& bases, PlanExcha
   }
 }
 
-void compileModulation(const SynthModel& model, ModuleSlots& slots, ParameterBases& bases, ExecutionPlan& plan) {
-  ModulationCompiler(model, slots, bases, plan).compile();
+void compileModulation(
+  const SynthModel& model,
+  ModuleSlots& slots,
+  ParameterBases& bases,
+  ExecutionPlan& plan,
+  const ReadoutTable* readouts
+) {
+  ModulationCompiler(model, slots, bases, plan, readouts).compile();
 }

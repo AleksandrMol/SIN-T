@@ -13,6 +13,7 @@
 
 #include "./envTime.h"
 #include "../engine/defaultPreset/defaultPreset.h"
+#include "../engine/env/envProcessor.h"
 #include "../engine/engine/engine.h"
 #include "../engine/modulationCompiler/modulationCompiler.h"
 #include "../engine/moduleCatalog/moduleCatalog.h"
@@ -1417,6 +1418,13 @@ TEST_CASE("Живой режим: правки с главного потока 
 
   for (int step = 0; step < 4000; step++) {
     editor.step();
+    // Редактор читает ячейки, пока звук пишет в них и меняет планы.
+    for (const auto& [id, module] : fixture.model->getModules()) {
+      if (module.descriptor == &ENV_DESCRIPTOR) {
+        fixture.engine.readReadout(id, ENV_POSITION_READOUT);
+        fixture.engine.readReadout(id, ENV_VALUE_READOUT);
+      }
+    }
     fixture.engine.applyModel(*fixture.model);
     fixture.engine.update();
 

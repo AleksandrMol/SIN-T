@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../parameterDescriptor/parameterDescriptor.h"
+#include "../readout/readout.h"
 
 class ModuleProcessor;
 
@@ -65,6 +66,7 @@ struct ModuleDescriptor {
   std::vector<PortDescriptor> outputs{};
   std::vector<ModOutputDescriptor> modOutputs{};
   std::vector<ParameterDescriptor> parameters{};
+  std::vector<ReadoutDescriptor> readouts{}; // Данные от звука к редактору (D-145): указатель, метры
   bool isAllowedInPoly = false;
   bool isVoiceModulator = false; // Живёт нотой: в главном графе это общий модулятор (D-005, D-048)
   MODULE_ROLE role = MODULE_ROLE::REGULAR;

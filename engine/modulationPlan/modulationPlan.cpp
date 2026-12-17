@@ -41,13 +41,20 @@ namespace {
     *parameter.ramp = { real, real };
   }
 
-  void runModulator(const ModulatorBinding& modulator, const VoiceContext& context, uint32_t frames, float tempo) {
+  void runModulator(
+    const ModulatorBinding& modulator,
+    const VoiceContext& context,
+    uint32_t frames,
+    float tempo,
+    bool isReadoutVoice
+  ) {
     modulator.processor->modulate({
       .frames = frames,
       .parameters = modulator.ramps,
       .voice = &context,
       .tempo = tempo,
       .outputs = modulator.outputs,
+      .readouts = isReadoutVoice ? modulator.readouts : nullptr,
     });
   }
 }
@@ -57,14 +64,15 @@ void runModulators(
   const VoiceContext& context,
   uint32_t frames,
   float tempo,
-  PARAMETER_UPDATE update
+  PARAMETER_UPDATE update,
+  bool isReadoutVoice
 ) {
   for (const ModulatorBinding& modulator : modulation.modulators) {
     for (const ParameterBinding& parameter : modulator.parameters) {
       updateParameter(parameter, update);
     }
 
-    runModulator(modulator, context, frames, tempo);
+    runModulator(modulator, context, frames, tempo, isReadoutVoice);
   }
 }
 
@@ -74,7 +82,7 @@ void updateParameters(const VoiceModulation& modulation, PARAMETER_UPDATE update
   }
 }
 
-void startModulation(const VoiceModulation& modulation, const VoiceContext& context, float tempo) {
+void startModulation(const VoiceModulation& modulation, const VoiceContext& context, float tempo, bool isReadoutVoice) {
   // Значения прошлой ноты не должны попасть в маршруты, замыкающие цикл
   for (const ModulatorBinding& modulator : modulation.modulators) {
     std::fill_n(modulator.outputs, modulator.outputCount, 0.0f);
@@ -85,7 +93,7 @@ void startModulation(const VoiceModulation& modulation, const VoiceContext& cont
       startParameter(parameter);
     }
 
-    runModulator(modulator, context, 0, tempo);
+    runModulator(modulator, context, 0, tempo, isReadoutVoice);
   }
 
   for (const ParameterBinding& parameter : modulation.parameters) {

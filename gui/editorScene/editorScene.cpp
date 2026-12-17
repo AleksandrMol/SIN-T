@@ -248,6 +248,27 @@ void EditorScene::refreshEnvScreen(const EnvScreenView& view) {
   view.screen->setShape(readEnvShape(this->backend.getModel().findModule(view.module)->parameters, ENV_SCREEN_TEMPO));
 }
 
+bool EditorScene::refreshReadouts(const std::set<ModuleId>& focus) {
+  bool isChanged = false;
+
+  for (const EnvScreenView& view : this->envScreens) {
+    std::optional<EnvPointer> pointer;
+
+    if (focus.contains(view.module)) {
+      const std::optional<float> position = this->backend.readReadout(view.module, ENV_POSITION_READOUT);
+      const std::optional<float> value = this->backend.readReadout(view.module, ENV_VALUE_READOUT);
+
+      if (position && value && *position >= 0.0f) {
+        pointer = EnvPointer{ *position, *value };
+      }
+    }
+
+    isChanged = view.screen->setPointer(pointer) || isChanged;
+  }
+
+  return isChanged;
+}
+
 const EnvScreenView* EditorScene::findEnvScreen(ModuleId module) const {
   const auto view = std::ranges::find(this->envScreens, module, &EnvScreenView::module);
 

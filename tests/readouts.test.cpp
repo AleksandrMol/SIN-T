@@ -1,0 +1,589 @@
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "../engine/engine/engine.h"
+#include "../engine/env/envProcessor.h"
+#include "../engine/moduleCatalog/moduleCatalog.h"
+#include "../engine/readoutTable/readoutTable.h"
+#include "../engine/synthModel/synthModel.h"
+#include "./allocationCounter.h"
+#include "./envTime.h"
+
+namespace {
+  constexpr float SAMPLE_RATE = 48000.0f;
+  constexpr uint32_t BLOCK = 256;
+  constexpr float IDLE = -1.0f;
+  constexpr int16_t KEY_C4 = 60;
+  constexpr int16_t KEY_E4 = 64;
+
+  // Порядок показаний у придуманных модулей
+  constexpr uint32_t READOUT_PITCH = 0;
+  constexpr uint32_t READOUT_PEAK = 1;
+
+  /**
+   * Пишет в показание высоту голоса, который его считает: так видно, какой голос пишет. Звук проходит насквозь,
+   * а его пик идёт в показание PEAK
+   */
+  class ProbeProcessor : public ModuleProcessor {
+    public:
+      void prepare(float) override {}
+      void reset() override {}
+
+      void process(const ProcessChunk& chunk) override {
+        const AudioBuffer& input = *chunk.inputs[0];
+        AudioBuffer& output = *chunk.outputs[0];
+        float peak = 0.0f;
+
+        for (uint32_t frame = 0; frame < chunk.frames; frame++) {
+          output.left[frame] = input.left[frame];
+          output.right[frame] = input.right[frame];
+          peak = std::fmax(peak, std::fabs(input.left[frame]));
+        }
+
+        writeReadout(chunk.readouts, READOUT_PITCH, chunk.voice->pitch);
+        raiseReadout(chunk.readouts, READOUT_PEAK, peak);
+      }
+
+      void modulate(const ModulationChunk& chunk) override {
+        chunk.outputs[0] = 0.0f;
+        writeReadout(chunk.readouts, READOUT_PITCH, chunk.voice->pitch);
+      }
+  };
+
+  std::unique_ptr<ModuleProcessor> createProbe() {
+    return std::make_unique<ProbeProcessor>();
+  }
+
+  const std::vector<ReadoutDescriptor> PROBE_READOUTS = {
+    { .key = "pitch", .idleValue = IDLE },
+    { .key = "peak", .kind = READOUT_KIND::PEAK },
+  };
+
+  // Модуль звука с показаниями, как будущий метр
+  const ModuleDescriptor TEST_METER = {
+    .type = "test.meter",
+    .name = "Test meter",
+    .inputs = { { "in", "In" } },
+    .outputs = { { "out", "Out" } },
+    .readouts = PROBE_READOUTS,
+    .isAllowedInPoly = true,
+    .createProcessor = createProbe,
+  };
+
+  // Голосовой модулятор с показаниями, как ENV
+  const ModuleDescriptor TEST_PROBE = {
+    .type = "test.probe",
+    .name = "Test probe",
+    .modOutputs = { { "out", "Out", MOD_POLARITY::UNIPOLAR } },
+    .readouts = PROBE_READOUTS,
+    .isAllowedInPoly = true,
+    .isVoiceModulator = true,
+    .createProcessor = createProbe,
+  };
+
+  NoteAddress note(int16_t key) {
+    return { -1, 0, 0, key };
+  }
+
+  struct ReadoutFixture {
+    ModuleRegistry registry;
+    std::unique_ptr<SynthModel> model;
+    Engine engine;
+    std::vector<float> left = std::vector<float>(BLOCK); // Заранее: тест выделения памяти считает и сам тест
+    std::vector<float> right = std::vector<float>(BLOCK);
+
+    ReadoutFixture() {
+      REQUIRE(addAllModules(this->registry).has_value());
+      REQUIRE(this->registry.add(&TEST_METER).has_value());
+      REQUIRE(this->registry.add(&TEST_PROBE).has_value());
+
+      this->model = std::make_unique<SynthModel>(&this->registry);
+      this->engine.prepare(SAMPLE_RATE);
+    }
+
+    ModuleId add(const std::string& type, std::optional<ModuleId> owner = std::nullopt) {
+      const CommandResult result = this->model->apply(AddModule{ type, owner });
+
+      REQUIRE(result.has_value());
+
+      return **result;
+    }
+
+    void set(ModuleId id, const std::string& parameter, float value) {
+      REQUIRE(this->model->apply(SetParameter{ id, parameter, value }).has_value());
+    }
+
+    void connect(ModuleId from, ModuleId to) {
+      REQUIRE(this->model->apply(Connect{ { from, "out", to, "in" } }).has_value());
+    }
+
+    void route(ModuleId source, ModuleId target, const std::string& parameter, float depth = 0.1f) {
+      REQUIRE(this->model->apply(AddRoute{ { { source, "out" }, { target, parameter }, depth } }).has_value());
+    }
+
+    ModuleId getVoiceOutput(ModuleId generator) const {
+      for (const auto& [id, module] : this->model->getModules()) {
+        if (module.owner == generator && module.descriptor->role == MODULE_ROLE::OUTPUT) {
+          return id;
+        }
+      }
+
+      FAIL("У генератора нет выхода голоса");
+      return 0;
+    }
+
+    /**
+     * Генератор с осциллятором, подключённый к выходу. Возвращает ID генератора и осциллятора
+     */
+    std::pair<ModuleId, ModuleId> addGenerator() {
+      const ModuleId generator = this->add("generator");
+      const ModuleId osc = this->add("oscillator", generator);
+
+      this->connect(osc, this->getVoiceOutput(generator));
+      this->connect(generator, this->model->getOutputId());
+
+      return { generator, osc };
+    }
+
+    void apply() {
+      this->engine.applyModel(*this->model);
+    }
+
+    void run(uint32_t frames) {
+      for (uint32_t done = 0; done < frames; done += BLOCK) {
+        this->engine.process(this->left.data(), this->right.data(), std::min(BLOCK, frames - done));
+      }
+    }
+
+    /**
+     * Звук идёт параллельно с главным потоком: главный поток доделывает переходы, как в плагине
+     */
+    void runLive(uint32_t frames) {
+      for (uint32_t done = 0; done < frames; done += BLOCK) {
+        this->run(BLOCK);
+
+        if (this->engine.takeUpdateRequest()) {
+          this->engine.update();
+        }
+      }
+    }
+
+    float read(ModuleId module, const char* key) {
+      const std::optional<float> value = this->engine.readReadout(module, key);
+
+      REQUIRE(value.has_value());
+
+      return *value;
+    }
+  };
+
+  /**
+   * ENV с ячейками показаний: продвигается напрямую, без движка
+   */
+  struct EnvReadouts {
+    EnvProcessor env;
+    std::vector<ParameterRamp> parameters;
+    VoiceContext context = { REFERENCE_PITCH, 1.0f, 0.0f, true, true };
+    ReadoutCell cells[2];
+
+    EnvReadouts() {
+      const auto ramp = [](float value) {
+        return ParameterRamp{ value, value };
+      };
+
+      // Attack 10 мс, Hold 10 мс, Decay 20 мс, Sustain 0,5, Release 40 мс: 480, 480, 960 и 1920 кадров
+      this->parameters = {
+        ramp(envTime("attack", 0.01f)),
+        ramp(envTime("hold", 0.01f)),
+        ramp(envTime("decay", 0.02f)),
+        ramp(0.5f),
+        ramp(envTime("release", 0.04f)),
+        {},
+        {},
+        {},
+        {},
+      };
+
+      this->env.prepare(SAMPLE_RATE);
+      this->env.reset();
+    }
+
+    float advance(uint32_t frames) {
+      float output = -1.0f;
+
+      this->env.modulate({
+        .frames = frames,
+        .parameters = this->parameters.data(),
+        .voice = &this->context,
+        .tempo = 120.0f,
+        .outputs = &output,
+        .readouts = this->cells,
+      });
+
+      return output;
+    }
+
+    float position() const {
+      return this->cells[0].load();
+    }
+
+    float value() const {
+      return this->cells[1].load();
+    }
+  };
+}
+
+TEST_CASE("ENV показывает стадию с пройденной долей и своё значение (D-136)") {
+  EnvReadouts env;
+
+  env.advance(0);
+  CHECK(env.position() == doctest::Approx(0.0f));
+  CHECK(env.value() == doctest::Approx(0.0f));
+
+  // Половина атаки
+  const float output = env.advance(240);
+
+  CHECK(env.value() == output);
+  CHECK(env.position() == doctest::Approx(0.5f).epsilon(1e-3));
+  CHECK(env.value() == doctest::Approx(0.5f).epsilon(1e-3));
+
+  // Атака кончилась, половина Hold
+  env.advance(480);
+  CHECK(env.position() == doctest::Approx(1.5f).epsilon(1e-3));
+  CHECK(env.value() == doctest::Approx(1.0f));
+
+  // Hold кончился, половина спада: уровень 0,75
+  env.advance(720);
+  CHECK(env.position() == doctest::Approx(2.5f).epsilon(1e-3));
+  CHECK(env.value() == doctest::Approx(0.75f).epsilon(1e-3));
+
+  env.advance(960);
+  CHECK(env.position() == doctest::Approx(3.0f));
+  CHECK(env.value() == doctest::Approx(0.5f));
+
+  // Половина отпускания
+  env.context.gate = false;
+  env.advance(960);
+  CHECK(env.position() == doctest::Approx(4.5f).epsilon(1e-3));
+  CHECK(env.value() == doctest::Approx(0.25f).epsilon(1e-3));
+
+  env.advance(2000);
+  CHECK(env.position() == ENV_POSITION_IDLE);
+  CHECK(env.value() == 0.0f);
+}
+
+TEST_CASE("Отпускание посреди атаки: положение в отпускании, значение от текущего уровня") {
+  EnvReadouts env;
+
+  env.advance(240);
+  env.context.gate = false;
+  env.advance(960);
+
+  CHECK(env.position() == doctest::Approx(4.5f).epsilon(1e-3));
+  CHECK(env.value() == doctest::Approx(0.25f).epsilon(1e-3));
+}
+
+TEST_CASE("ENV без ячеек показаний звучит так же") {
+  EnvReadouts withCells;
+  EnvProcessor plain;
+
+  plain.prepare(SAMPLE_RATE);
+  plain.reset();
+
+  for (int step = 0; step < 200; step++) {
+    if (step == 120) {
+      withCells.context.gate = false;
+    }
+
+    float output = -1.0f;
+
+    plain.modulate({
+      .frames = 32,
+      .parameters = withCells.parameters.data(),
+      .voice = &withCells.context,
+      .tempo = 120.0f,
+      .outputs = &output,
+    });
+
+    CHECK(withCells.advance(32) == output);
+  }
+}
+
+TEST_CASE_FIXTURE(ReadoutFixture, "Показание голосового модулятора идёт от последней нажатой ноты (D-137)") {
+  const auto [generator, osc] = this->addGenerator();
+  const ModuleId probe = this->add("test.probe", generator);
+
+  this->route(probe, osc, "level");
+  this->apply();
+
+  CHECK(this->read(probe, "pitch") == IDLE);
+
+  this->engine.noteOn(note(KEY_C4), 1.0f);
+  this->run(1024);
+  CHECK(this->read(probe, "pitch") == KEY_C4);
+
+  this->engine.noteOn(note(KEY_E4), 1.0f);
+  this->run(1024);
+  CHECK(this->read(probe, "pitch") == KEY_E4);
+
+  // Поздняя нота отзвучала до конца, а ранняя ещё звучит: указатель переходит к ней
+  this->engine.noteOff(note(KEY_E4));
+  this->run(4096);
+  CHECK(this->read(probe, "pitch") == KEY_C4);
+
+  this->engine.noteOff(note(KEY_C4));
+  this->run(4096);
+  CHECK(this->read(probe, "pitch") == IDLE);
+}
+
+TEST_CASE_FIXTURE(ReadoutFixture, "Показание модуля звука в голосе тоже идёт от последней ноты, PEAK забирается чтением") {
+  const ModuleId generator = this->add("generator");
+  const ModuleId osc = this->add("oscillator", generator);
+  const ModuleId meter = this->add("test.meter", generator);
+
+  this->connect(osc, meter);
+  this->connect(meter, this->getVoiceOutput(generator));
+  this->connect(generator, this->model->getOutputId());
+  this->apply();
+
+  this->engine.noteOn(note(KEY_C4), 1.0f);
+  this->engine.noteOn(note(KEY_E4), 1.0f);
+  this->run(1024);
+
+  CHECK(this->read(meter, "pitch") == KEY_E4);
+  CHECK(this->read(meter, "peak") > 0.1f);
+  CHECK(this->read(meter, "peak") == 0.0f);
+
+  this->engine.noteOff(note(KEY_E4));
+  this->run(4096);
+  CHECK(this->read(meter, "pitch") == KEY_C4);
+
+  this->engine.noteOff(note(KEY_C4));
+  this->run(4096);
+  CHECK(this->read(meter, "pitch") == IDLE);
+}
+
+TEST_CASE_FIXTURE(ReadoutFixture, "Общий модулятор: показания пишет главный граф, если он его считает, иначе генератор (D-145)") {
+  const auto [generator, osc] = this->addGenerator();
+  const ModuleId probe = this->add("test.probe");
+
+  this->route(probe, osc, "level");
+  this->apply();
+
+  this->engine.noteOn(note(KEY_E4), 1.0f);
+  this->run(1024);
+  CHECK(this->read(probe, "pitch") == KEY_E4);
+
+  // Модулятор влияет и на главный граф: его экземпляр там живёт последней нотой, но высоты ноты не знает
+  const ModuleId amp = this->add("amp");
+
+  REQUIRE(this->model->apply(Disconnect{ { generator, "out", this->model->getOutputId(), "in" } }).has_value());
+  this->connect(generator, amp);
+  this->connect(amp, this->model->getOutputId());
+  this->route(probe, amp, "gain");
+  this->apply();
+  this->run(1024);
+
+  CHECK(this->read(probe, "pitch") == REFERENCE_PITCH);
+}
+
+TEST_CASE_FIXTURE(ReadoutFixture, "Модуль, который план не исполняет, показывает покой") {
+  const auto [generator, osc] = this->addGenerator();
+  const ModuleId env = this->add("env", generator);
+
+  // ENV ни на что не влияет, поэтому не считается
+  this->apply();
+  this->engine.noteOn(note(KEY_C4), 1.0f);
+  this->run(1024);
+  CHECK(this->read(env, ENV_POSITION_READOUT) == ENV_POSITION_IDLE);
+
+  this->route(env, osc, "level");
+  this->apply();
+  this->run(1024);
+  CHECK(this->read(env, ENV_POSITION_READOUT) >= 0.0f);
+  CHECK(this->read(env, ENV_VALUE_READOUT) > 0.0f);
+
+  // Маршрут убрали посреди ноты: указатель не замирает там, где ENV перестал считаться
+  REQUIRE(this->model->apply(RemoveRoute{ { env, "out" }, { osc, "level" } }).has_value());
+  this->apply();
+  this->run(1024);
+  CHECK(this->read(env, ENV_POSITION_READOUT) == ENV_POSITION_IDLE);
+  CHECK(this->read(env, ENV_VALUE_READOUT) == 0.0f);
+}
+
+TEST_CASE_FIXTURE(ReadoutFixture, "Живой режим: модуль, переставший считаться, встаёт в покой после перехода") {
+  const auto [generator, osc] = this->addGenerator();
+  const ModuleId env = this->add("env", generator);
+
+  this->route(env, osc, "level");
+  this->engine.setLive(true);
+  this->apply();
+  this->engine.noteOn(note(KEY_C4), 1.0f);
+  this->runLive(2048);
+  REQUIRE(this->read(env, ENV_POSITION_READOUT) >= 0.0f);
+
+  REQUIRE(this->model->apply(RemoveRoute{ { env, "out" }, { osc, "level" } }).has_value());
+  this->apply();
+  this->runLive(4096);
+  CHECK(this->read(env, ENV_POSITION_READOUT) == ENV_POSITION_IDLE);
+
+  this->engine.setLive(false);
+}
+
+TEST_CASE_FIXTURE(ReadoutFixture, "Отключённый модуль звука показывает покой") {
+  const ModuleId generator = this->add("generator");
+  const ModuleId osc = this->add("oscillator", generator);
+  const ModuleId meter = this->add("test.meter", generator);
+
+  this->connect(osc, meter);
+  this->connect(meter, this->getVoiceOutput(generator));
+  this->connect(generator, this->model->getOutputId());
+  this->apply();
+  this->engine.noteOn(note(KEY_C4), 1.0f);
+  this->run(1024);
+  REQUIRE(this->read(meter, "pitch") == KEY_C4);
+
+  REQUIRE(this->model->apply(SetModuleEnabled{ meter, false }).has_value());
+  this->apply();
+  this->run(1024);
+  CHECK(this->read(meter, "pitch") == IDLE);
+}
+
+TEST_CASE_FIXTURE(ReadoutFixture, "Остановка звука посреди ноты ставит показания в покой") {
+  const auto [generator, osc] = this->addGenerator();
+  const ModuleId env = this->add("env", generator);
+
+  this->route(env, osc, "level");
+  this->engine.setLive(true);
+  this->apply();
+  this->engine.noteOn(note(KEY_C4), 1.0f);
+  this->runLive(2048);
+  REQUIRE(this->read(env, ENV_POSITION_READOUT) >= 0.0f);
+
+  this->engine.setLive(false);
+  CHECK(this->read(env, ENV_POSITION_READOUT) == ENV_POSITION_IDLE);
+}
+
+TEST_CASE_FIXTURE(ReadoutFixture, "Нет модуля или показания — пусто") {
+  const auto [generator, osc] = this->addGenerator();
+  const ModuleId env = this->add("env", generator);
+
+  this->apply();
+
+  CHECK_FALSE(this->engine.readReadout(env, "missing").has_value());
+  CHECK_FALSE(this->engine.readReadout(osc, "position").has_value());
+  CHECK_FALSE(this->engine.readReadout(9999, "position").has_value());
+}
+
+TEST_CASE_FIXTURE(ReadoutFixture, "Показания не выделяют память в аудиопотоке (D-023)") {
+  const auto [generator, osc] = this->addGenerator();
+  const ModuleId env = this->add("env", generator);
+  const ModuleId meter = this->add("test.meter");
+
+  this->route(env, osc, "level");
+  REQUIRE(this->model->apply(Disconnect{ { generator, "out", this->model->getOutputId(), "in" } }).has_value());
+  this->connect(generator, meter);
+  this->connect(meter, this->model->getOutputId());
+  this->apply();
+  this->run(BLOCK);
+
+  const size_t before = getAllocationCount();
+
+  for (int round = 0; round < 20; round++) {
+    this->engine.noteOn(note((int16_t)(KEY_C4 + round % 12)), 1.0f);
+    this->run(1024);
+    this->engine.noteOff(note((int16_t)(KEY_C4 + round % 12)));
+    this->run(1024);
+  }
+
+  CHECK(getAllocationCount() == before);
+}
+
+TEST_CASE("Таблица показаний: ячейка на показание, PEAK забирается чтением, смена типа даёт новые ячейки") {
+  ModuleRegistry registry;
+
+  REQUIRE(addAllModules(registry).has_value());
+  REQUIRE(registry.add(&TEST_METER).has_value());
+
+  SynthModel model(&registry);
+  const CommandResult added = model.apply(AddModule{ "test.meter", std::nullopt });
+
+  REQUIRE(added.has_value());
+
+  const ModuleId meter = **added;
+  ReadoutTable table;
+
+  table.sync(model, nullptr);
+
+  ReadoutCell* cells = table.find(meter);
+
+  REQUIRE(cells != nullptr);
+  CHECK(table.read(meter, "pitch") == IDLE);
+
+  raiseReadout(cells, READOUT_PEAK, 0.5f);
+  raiseReadout(cells, READOUT_PEAK, 0.25f);
+  CHECK(table.read(meter, "peak") == 0.5f);
+  CHECK(table.read(meter, "peak") == 0.0f);
+
+  writeReadout(cells, READOUT_PITCH, 60.0f);
+  CHECK(table.read(meter, "pitch") == 60.0f);
+  CHECK(table.read(meter, "pitch") == 60.0f);
+
+  // Модули без показаний ячеек не получают
+  const CommandResult amp = model.apply(AddModule{ "amp", std::nullopt });
+
+  REQUIRE(amp.has_value());
+  table.sync(model, nullptr);
+  CHECK(table.find(**amp) == nullptr);
+
+  REQUIRE(model.apply(RemoveModule{ meter }).has_value());
+  table.sync(model, nullptr);
+  CHECK(table.find(meter) == nullptr);
+}
+
+TEST_CASE("Описание с повтором ключа показания или с лишними показаниями не проходит проверку") {
+  ModuleDescriptor repeated = TEST_METER;
+
+  repeated.readouts.push_back({ .key = "pitch" });
+  CHECK_FALSE(validateModule(repeated).has_value());
+
+  ModuleDescriptor tooMany = TEST_METER;
+
+  tooMany.readouts.clear();
+
+  for (uint32_t index = 0; index <= MAX_MODULE_READOUTS; index++) {
+    tooMany.readouts.push_back({ .key = "r" + std::to_string(index) });
+  }
+
+  CHECK_FALSE(validateModule(tooMany).has_value());
+
+  tooMany.readouts.pop_back();
+  CHECK(validateModule(tooMany).has_value());
+}
+
+TEST_CASE_FIXTURE(ReadoutFixture, "Затухающий пресет не меняет показания нового ENV с тем же ID") {
+  const auto [generator, osc] = this->addGenerator();
+  const ModuleId env = this->add("env", generator);
+
+  this->route(env, osc, "level");
+  this->apply();
+  this->engine.setLive(true);
+  this->engine.noteOn(note(KEY_C4), 1.0f);
+  this->runLive(2048);
+  REQUIRE(this->read(env, ENV_POSITION_READOUT) >= 0.0f);
+
+  REQUIRE(this->model->apply(RemoveRoute{ { env, "out" }, { osc, "level" } }).has_value());
+  this->engine.replaceModel(*this->model);
+  this->run(32);
+  CHECK(this->read(env, ENV_POSITION_READOUT) == ENV_POSITION_IDLE);
+  this->runLive(2048);
+  CHECK(this->read(env, ENV_POSITION_READOUT) == ENV_POSITION_IDLE);
+  this->engine.setLive(false);
+}

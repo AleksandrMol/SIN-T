@@ -351,7 +351,8 @@ namespace {
     ModuleId outputId,
     const std::vector<ModuleSlots*>& voices,
     GraphPlan& graph,
-    ExecutionPlan& plan
+    ExecutionPlan& plan,
+    const ReadoutTable* readouts
   ) {
     const std::set<ModuleId> reachable = findReachable(model, outputId);
 
@@ -393,6 +394,13 @@ namespace {
 
       graph.modules.push_back(id);
 
+      // Отключённый модуль не исполняется, его показания стоят в покое
+      ReadoutCell* const cells = module->enabled && readouts ? readouts->find(id) : nullptr;
+
+      if (cells) {
+        graph.readouts.push_back({ cells, &descriptor->readouts });
+      }
+
       for (size_t voice = 0; voice < voices.size(); voice++) {
         ModuleSlot* slot = isOutput ? nullptr : &voices[voice]->at(id);
         ModuleProcessor* processor = slot ? slot->processor.get() : nullptr;
@@ -400,6 +408,7 @@ namespace {
         graph.voices[voice].push_back({
           .processor = module->enabled ? processor : &graph.bypass,
           .parameters = slot ? slot->parameters.data() : nullptr,
+          .readouts = cells,
         });
       }
 
@@ -413,7 +422,7 @@ namespace {
 
         auto subgraph = std::make_unique<GraphPlan>();
 
-        compileGraph(model, findVoiceOutput(model, id), generatorVoices, *subgraph, plan);
+        compileGraph(model, findVoiceOutput(model, id), generatorVoices, *subgraph, plan, readouts);
 
         step.subgraph = subgraph.get();
         plan.generators.push_back({
@@ -457,6 +466,32 @@ namespace {
       }
 
       graph.steps.push_back(std::move(step));
+    }
+  }
+}
+
+namespace {
+  /**
+   * Показания модулей, которые не пишет ни один граф плана: модуль отключён, не исполняется или
+   * модулятор ни на что не влияет. Иначе указатель замер бы там, где модуль перестал считаться
+   */
+  void addIdleReadouts(const ReadoutTable& readouts, ExecutionPlan& plan) {
+    std::set<const ReadoutCell*> bound;
+
+    for (const ReadoutTarget& target : plan.main.readouts) {
+      bound.insert(target.cells);
+    }
+
+    for (const std::unique_ptr<GraphPlan>& subgraph : plan.subgraphs) {
+      for (const ReadoutTarget& target : subgraph->readouts) {
+        bound.insert(target.cells);
+      }
+    }
+
+    for (const ReadoutTarget& target : readouts.listTargets()) {
+      if (!bound.contains(target.cells)) {
+        plan.idleReadouts.push_back(target);
+      }
     }
   }
 }
@@ -518,7 +553,8 @@ std::unique_ptr<ExecutionPlan> compilePlan(
   const SynthModel& model,
   ModuleSlots& slots,
   ParameterBases& bases,
-  const TransitionFades& fades
+  const TransitionFades& fades,
+  const ReadoutTable* readouts
 ) {
   auto plan = std::make_unique<ExecutionPlan>();
 
@@ -526,17 +562,27 @@ std::unique_ptr<ExecutionPlan> compilePlan(
   addFades(fades.modules, plan->moduleFades);
   addFades(fades.routes, plan->routeFades);
 
-  compileGraph(model, model.getOutputId(), { &slots }, plan->main, *plan);
-  compileModulation(model, slots, bases, *plan);
+  compileGraph(model, model.getOutputId(), { &slots }, plan->main, *plan, readouts);
+  compileModulation(model, slots, bases, *plan, readouts);
 
   for (auto& [id, values] : bases) {
     plan->bases.emplace(id, values);
   }
 
+  if (readouts) {
+    addIdleReadouts(*readouts, *plan);
+  }
+
   return plan;
 }
 
-void runGraph(const GraphPlan& graph, uint32_t voice, const ChunkSpan& span, const VoiceContext& context) {
+void runGraph(
+  const GraphPlan& graph,
+  uint32_t voice,
+  const ChunkSpan& span,
+  const VoiceContext& context,
+  bool isReadoutVoice
+) {
   const std::vector<StepBinding>& bindings = graph.voices[voice];
 
   for (size_t index = 0; index < graph.steps.size(); index++) {
@@ -559,6 +605,7 @@ void runGraph(const GraphPlan& graph, uint32_t voice, const ChunkSpan& span, con
         .parameters = binding.parameters,
         .voice = &context,
         .subgraph = step.subgraph,
+        .readouts = isReadoutVoice ? binding.readouts : nullptr,
       });
     }
 
