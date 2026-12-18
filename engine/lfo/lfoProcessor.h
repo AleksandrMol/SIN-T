@@ -6,6 +6,7 @@
 extern const ModuleDescriptor LFO_DESCRIPTOR;
 
 inline constexpr const char* LFO_PHASE_READOUT = "phase";
+inline constexpr const char* LFO_HISTORY_READOUT = "history";
 inline constexpr uint32_t LFO_RATE = 1;
 inline constexpr uint32_t LFO_SYNC = 2;
 

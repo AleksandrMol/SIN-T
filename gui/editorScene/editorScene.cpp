@@ -294,8 +294,16 @@ bool EditorScene::refreshReadouts(const std::set<ModuleId>& focus) {
   }
 
   for (const LfoScreenView& view : this->lfoScreens) {
-    const auto phase = view.screen->getShape().empty() ? std::nullopt : readPointer(view.module, LFO_PHASE_READOUT);
-    isChanged |= view.screen->setPointer(phase);
+    const bool random = view.screen->getShape().empty();
+    isChanged |= view.screen->setPointer(random ? std::nullopt : readPointer(view.module, LFO_PHASE_READOUT));
+
+    if (random && focus.contains(view.module)) {
+      if (auto history = this->backend.readHistory(view.module, LFO_HISTORY_READOUT)) {
+        isChanged |= view.screen->setHistory(std::move(*history));
+      }
+    } else {
+      isChanged |= view.screen->setHistory({});
+    }
   }
 
   return isChanged;

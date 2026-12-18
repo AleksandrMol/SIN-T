@@ -1426,6 +1426,8 @@ TEST_CASE("Живой режим: правки с главного потока 
       if (module.descriptor == &ENV_DESCRIPTOR) {
         fixture.engine.readReadout(id, ENV_POSITION_READOUT);
         fixture.engine.readReadout(id, ENV_VALUE_READOUT);
+      } else if (module.descriptor == &LFO_DESCRIPTOR) {
+        fixture.engine.readHistory(id, LFO_HISTORY_READOUT);
       }
     }
     fixture.engine.applyModel(*fixture.model);

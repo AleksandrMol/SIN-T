@@ -1,6 +1,9 @@
 #pragma once
 
+#include <array>
 #include <atomic>
+#include <memory>
+#include <optional>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -13,6 +16,7 @@ constexpr uint32_t MAX_MODULE_READOUTS = 8;
  */
 enum class READOUT_KIND {
   LAST, // Последнее значение: указатель, уровень модуляции
+  HISTORY, // Последнее окно сигнала, от старого значения к новому
   PEAK, // Максимум с прошлого чтения: чтение забирает его и обнуляет, поэтому короткий пик между кадрами не пропадает
 };
 
@@ -26,11 +30,37 @@ struct ReadoutDescriptor {
   float idleValue = 0.0f; // Значение LAST, пока модуль не звучит: нет голосов или модуль не исполняется
 };
 
+static_assert(std::atomic<float>::is_always_lock_free);
+static_assert(std::atomic<uint64_t>::is_always_lock_free);
+
 /**
- * Ячейка показания. Пишет аудиопоток, читает главный: одно число, поэтому хватает атомарной записи без блокировок
+ * Один писатель (звук). Шаг задаётся долей видимого окна, поэтому размер кольца
+ * не зависит от частоты дискретизации и длительности периода.
  */
-using ReadoutCell = std::atomic<float>;
-static_assert(ReadoutCell::is_always_lock_free);
+class ReadoutHistory {
+  public:
+    static constexpr uint32_t INTERVALS = 512;
+
+    void clear();
+    void push(uintptr_t source, double advance, float value);
+    std::optional<std::vector<float>> snapshot() const;
+
+  private:
+    static constexpr uint32_t CAPACITY = INTERVALS + 1;
+    std::array<std::atomic<float>, CAPACITY> samples{};
+    std::atomic<uint64_t> published{0}; // Старшие 48 бит — номер последней точки, младшие 16 — длина
+
+    // Только для писателя
+    uint64_t last = 0;
+    uint32_t count = 0;
+    double fraction = 0;
+    uintptr_t owner = 0;
+};
+
+struct ReadoutCell {
+  std::atomic<float> value{};
+  std::unique_ptr<ReadoutHistory> history;
+};
 
 /**
  * Записывает показание LAST. Ячеек может не быть: голос не последний (D-137), и тогда записывать некуда.
@@ -38,7 +68,7 @@ static_assert(ReadoutCell::is_always_lock_free);
  */
 inline void writeReadout(ReadoutCell* cells, uint32_t index, float value) {
   if (cells) {
-    cells[index].store(value, std::memory_order_relaxed);
+    cells[index].value.store(value, std::memory_order_relaxed);
   }
 }
 
@@ -61,6 +91,6 @@ struct ReadoutTarget {
 };
 
 /**
- * Ставит показаниям LAST значения покоя. PEAK не трогает: нового максимума нет, а старый ещё не прочитан
+ * Ставит показаниям LAST значения покоя, очищает историю. PEAK не трогает: нового максимума нет, а старый ещё не прочитан
  */
 void writeIdleReadouts(const ReadoutTarget& target);

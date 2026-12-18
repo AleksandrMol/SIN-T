@@ -215,6 +215,21 @@ void LfoScreen::refresh(const ModuleInstance& module) {
   this->markDirty();
 }
 
+bool LfoScreen::setHistory(std::vector<float> values) {
+  if (values == this->history) {
+    return false;
+  }
+
+  this->history = std::move(values);
+  this->markDirty();
+
+  return true;
+}
+
+const std::vector<float>& LfoScreen::getHistory() const {
+  return this->history;
+}
+
 bool LfoScreen::setPointer(std::optional<float> pointer) {
   if (pointer == this->pointer) {
     return false;
@@ -258,12 +273,26 @@ void LfoScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
   const float zero = this->unipolar ? 0 : 0.5f;
   line(point(0, zero), point(1, zero), 92);
 
-  if (this->shape.empty()) {
-    return;
-  }
-
   std::vector<Rml::Vector2f> points;
   const Rml::Colourb ink(159, 196, 245);
+
+  if (this->shape.empty()) {
+    points.reserve(this->history.size());
+
+    for (size_t i = 0; i < this->history.size(); i++) {
+      const float x = 1 - (float)(this->history.size() - 1 - i) / ReadoutHistory::INTERVALS;
+      const float y = this->unipolar ? this->history[i] : (1 + this->history[i]) * 0.5f;
+      points.push_back(point(x, std::clamp(y, 0.0f, 1.0f)));
+    }
+
+    if (points.size() == 1) {
+      points.insert(points.begin(), points.front() - Rml::Vector2f(scale, 0));
+    }
+
+    builder.addLine(points, 5 * scale, withAlpha(ACCENT_COLOR, 70));
+    builder.addLine(points, 1.6f * scale, ink);
+    return;
+  }
 
   // Своя нормаль на каждом конце участка. На остром изломе общая нормаль
   // соседних участков ложилась вдоль линии и сводила толщину к нулю.

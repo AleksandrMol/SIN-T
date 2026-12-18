@@ -69,6 +69,7 @@ class EditorBackend {
      * Показание PEAK чтение забирает, поэтому одно показание читает одно место редактора
      */
     virtual std::optional<float> readReadout(ModuleId module, std::string_view key) = 0;
+    virtual std::optional<std::vector<float>> readHistory(ModuleId module, std::string_view key) = 0;
 
     /**
      * Буфер копирования модулей: текст части схемы (D-124). Пусто — копировать ещё нечего

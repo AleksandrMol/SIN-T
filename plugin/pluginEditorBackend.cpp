@@ -88,6 +88,10 @@ std::optional<float> PluginEditorBackend::readReadout(ModuleId module, std::stri
   return this->instance->engine.readReadout(module, key);
 }
 
+std::optional<std::vector<float>> PluginEditorBackend::readHistory(ModuleId module, std::string_view key) {
+  return this->instance->engine.readHistory(module, key);
+}
+
 std::string PluginEditorBackend::getPresetName() {
   return this->instance->presetName;
 }

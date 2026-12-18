@@ -136,6 +136,7 @@ class Engine {
      * показания нет. Показание PEAK чтение забирает. Вызывается на главном потоке
      */
     std::optional<float> readReadout(ModuleId module, std::string_view key);
+    std::optional<std::vector<float>> readHistory(ModuleId module, std::string_view key);
 
   private:
     // Главный поток

@@ -39,12 +39,16 @@ class ReadoutTable {
      */
     void writeIdle() const;
 
+    std::optional<std::vector<float>> readHistory(ModuleId module, std::string_view key) const;
+
     /**
      * Ячейки всех модулей с показаниями
      */
     std::vector<ReadoutTarget> listTargets() const;
 
   private:
+    ReadoutCell* findCell(ModuleId module, std::string_view key, READOUT_KIND& kind) const;
+
     struct Entry {
       const ModuleDescriptor* descriptor;
       std::unique_ptr<ReadoutCell[]> cells;

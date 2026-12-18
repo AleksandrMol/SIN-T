@@ -9,6 +9,7 @@
 namespace {
   constexpr float PHASE_IDLE = -1.0f;
   constexpr uint32_t READOUT_PHASE = 0;
+  constexpr uint32_t READOUT_HISTORY = 1;
 
   // Индексы в порядке parameters из описания
   constexpr uint32_t PARAM_WAVE = 0;
@@ -162,7 +163,10 @@ const ModuleDescriptor LFO_DESCRIPTOR = {
       .choices = { "Off", "On" },
     },
   },
-  .readouts = { { .key = LFO_PHASE_READOUT, .idleValue = PHASE_IDLE } },
+  .readouts = {
+    { .key = LFO_PHASE_READOUT, .idleValue = PHASE_IDLE },
+    { .key = LFO_HISTORY_READOUT, .kind = READOUT_KIND::HISTORY },
+  },
   .isAllowedInPoly = true,
   .createProcessor = createLfoProcessor,
 };
@@ -241,6 +245,14 @@ void LfoProcessor::modulate(const ModulationChunk& chunk) {
     this->mode = mode;
   }
 
+  auto* history = chunk.readouts ? chunk.readouts[READOUT_HISTORY].history.get() : nullptr;
+
+  const bool polarityChanged = this->wasUnipolar != (chunk.parameters[PARAM_POLARITY].end > 0.5f);
+
+  if (history && (!this->started || polarityChanged || chunk.parameters[PARAM_TYPE].end <= 0.5f)) {
+    history->clear();
+  }
+
   if (!this->started) {
     if (!free && !trigger && !chunk.voice->isVoice) {
       writeReadout(chunk.readouts, READOUT_PHASE, PHASE_IDLE);
@@ -303,9 +315,15 @@ void LfoProcessor::render(const ModulationChunk& chunk, double active, bool isSy
     return (float)(unipolar ? level : 2 * level - 1);
   };
 
+  // D-154, D-159. В ENV нет периода. В остальных режимах накапливаем
+  // реальный ход с учётом модуляции Rate, а не пересчитываем прошлое при смене скорости.
+  double windowAdvance = active / (5 * this->sampleRate);
+
   if (!random || !oneShot) {
     const float frequency = 1.0f / toSeconds(RATE, chunk.parameters[LFO_RATE].end, isSynced, chunk.tempo);
     const double step = (double)frequency / this->sampleRate;
+
+    windowAdvance = step * active / 8;
 
     if (oneShot) {
       this->position.phase = std::min(1.0, this->position.phase + step * active);
@@ -359,4 +377,10 @@ void LfoProcessor::render(const ModulationChunk& chunk, double active, bool isSy
   this->output = std::lerp(this->fadeStart, this->previousTarget, this->fade);
   this->hasOutput = true;
   chunk.outputs[0] = this->mode == LFO_MODE::FREE ? this->output : (float)(this->output * this->fadeProgress);
+
+  if (random && chunk.readouts) {
+    // Адрес различает голоса. Кольцо хранит только номер, процессор через него не читается.
+    auto& history = chunk.readouts[READOUT_HISTORY].history;
+    history->push(reinterpret_cast<uintptr_t>(this), windowAdvance, chunk.outputs[0]);
+  }
 }

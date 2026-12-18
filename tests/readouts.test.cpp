@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "../engine/engine/engine.h"
@@ -232,11 +233,11 @@ namespace {
     }
 
     float position() const {
-      return this->cells[0].load();
+      return this->cells[0].value.load();
     }
 
     float value() const {
-      return this->cells[1].load();
+      return this->cells[1].value.load();
     }
   };
 }
@@ -488,7 +489,9 @@ TEST_CASE_FIXTURE(ReadoutFixture, "Показания не выделяют па
   const ModuleId env = this->add("env", generator);
   const ModuleId meter = this->add("test.meter");
 
-  this->route(this->add("lfo", generator), osc, "fine");
+  const ModuleId lfo = this->add("lfo", generator);
+  this->set(lfo, "type", 1);
+  this->route(lfo, osc, "fine");
   this->route(env, osc, "level");
   REQUIRE(this->model->apply(Disconnect{ { generator, "out", this->model->getOutputId(), "in" } }).has_value());
   this->connect(generator, meter);
@@ -632,4 +635,81 @@ TEST_CASE_FIXTURE(ReadoutFixture, "Classic ENV скрывает фазу в Dela
   CHECK(this->read(lfo, LFO_PHASE_READOUT) == 1);
   this->engine.reset();
   CHECK(this->read(lfo, LFO_PHASE_READOUT) == IDLE);
+}
+
+TEST_CASE("История сохраняет порядок после оборота кольца и не склеивает разные голоса") {
+  ReadoutHistory history;
+  for (int i = 0; i <= 700; i++) {
+    history.push(1, i ? 1.0 / ReadoutHistory::INTERVALS : 0, (float)i);
+  }
+
+  const auto values = history.snapshot();
+  REQUIRE(values);
+  REQUIRE(values->size() == ReadoutHistory::INTERVALS + 1);
+  for (size_t i = 0; i < values->size(); i++) {
+    CHECK((*values)[i] == 700 - ReadoutHistory::INTERVALS + i);
+  }
+
+  history.push(2, 0, 0.5f);
+  CHECK(history.snapshot().value() == std::vector<float>{ 0.5f });
+  history.clear();
+  CHECK(history.snapshot()->empty());
+}
+
+TEST_CASE_FIXTURE(ReadoutFixture, "Random: смена ноты, reset и замена плана очищают историю") {
+  const auto [generator, osc] = this->addGenerator();
+  const ModuleId lfo = this->add("lfo", generator);
+  const auto size = [&] { return this->engine.readHistory(lfo, LFO_HISTORY_READOUT).value().size(); };
+
+  this->set(lfo, "type", 1);
+  this->route(lfo, osc, "level");
+  this->apply();
+  this->engine.setLive(true);
+  this->engine.noteOn(note(KEY_C4), 1.0f);
+  this->runLive(9600);
+  CHECK(size() > 20);
+  this->engine.noteOn(note(KEY_E4), 1.0f);
+  this->run(32);
+  CHECK(size() == 1);
+  this->runLive(9600);
+  this->engine.reset();
+  CHECK(size() == 0);
+  this->engine.noteOn(note(KEY_C4), 1.0f);
+  this->runLive(9600);
+  CHECK(size() > 20);
+  REQUIRE(this->model->apply(RemoveRoute{ { lfo, "out" }, { osc, "level" } }).has_value());
+  this->engine.replaceModel(*this->model);
+  this->run(32);
+  CHECK(size() == 0);
+  this->runLive(2048);
+  CHECK(size() == 0);
+  this->engine.setLive(false);
+}
+
+TEST_CASE("История: параллельное чтение при оборотах кольца и сбросах (стресс-тест)") {
+  ReadoutHistory history;
+  std::atomic<bool> running = true;
+  std::thread writer([&] {
+    for (int i = 0; i < 500000; i++) {
+      if (i % 1024 == 0) {
+        history.clear();
+      }
+
+      history.push(1, i % 1024 ? 1.0 / ReadoutHistory::INTERVALS : 0, (float)i);
+    }
+    running = false;
+  });
+
+  bool valid = true;
+  do {
+    if (const auto snapshot = history.snapshot()) {
+      for (size_t i = 1; i < snapshot->size(); i++) {
+        valid = valid && (*snapshot)[i] == (*snapshot)[i - 1] + 1;
+      }
+    }
+  } while (running);
+
+  writer.join();
+  CHECK(valid);
+  CHECK(history.snapshot()->back() == 499999);
 }

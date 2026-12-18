@@ -227,3 +227,34 @@ TEST_CASE_FIXTURE(LfoFaceFixture, "Указатель Classic обновляет
   CHECK_FALSE(screen->getPointer());
   this->plugin->deactivate(this->plugin);
 }
+
+TEST_CASE_FIXTURE(LfoFaceFixture, "Random читает накопленную историю при фокусе и не рисует лишних кадров") {
+  this->apply(SetParameter{ this->lfo, "type", 1 });
+  this->apply(AddRoute{ { { this->lfo, "out" }, { this->findModule("oscillator"), "level" }, 0.1f } });
+  auto* screen = dynamic_cast<LfoScreen*>(this->part("lfo-screen"));
+  REQUIRE(screen);
+  REQUIRE(this->plugin->activate(this->plugin, 48000, 1, 256));
+  std::array<float, 256> left{}, right{};
+  const auto advance = [&] {
+    for (int i = 0; i < 10; i++) {
+      this->instance->engine.process(left.data(), right.data(), 256);
+    }
+  };
+
+  advance();
+  this->frame();
+  CHECK(screen->getHistory().empty());
+  this->click(this->blockTitle(this->lfo));
+  this->frame();
+  CHECK(screen->getHistory().size() > 1);
+  CHECK_FALSE(this->view->update());
+  advance();
+  CHECK(this->view->update());
+  CHECK_FALSE(this->view->update());
+  this->click(this->blockTitle(this->findModule("generator")));
+  this->frame();
+  CHECK(screen->getHistory().empty());
+  advance();
+  CHECK_FALSE(this->view->update());
+  this->plugin->deactivate(this->plugin);
+}

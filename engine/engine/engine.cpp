@@ -528,6 +528,10 @@ std::optional<float> Engine::readReadout(ModuleId module, std::string_view key) 
   return this->readouts.read(module, key);
 }
 
+std::optional<std::vector<float>> Engine::readHistory(ModuleId module, std::string_view key) {
+  return this->readouts.readHistory(module, key);
+}
+
 void Engine::smoothBase(BaseValue& base, float target) {
   base.target = target;
 

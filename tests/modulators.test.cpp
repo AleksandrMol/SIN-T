@@ -4,6 +4,7 @@
 #include "../engine/moduleCatalog/moduleCatalog.h"
 #include "../engine/preset/preset.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -119,7 +120,7 @@ namespace {
       this->parameters[9].end = smooth;
     }
 
-    float advance(uint32_t frames) {
+    float advance(uint32_t frames, ReadoutCell* cells = nullptr) {
       float output = -2.0f;
 
       this->lfo.modulate({
@@ -128,6 +129,7 @@ namespace {
         .voice = &this->context,
         .tempo = this->tempo,
         .outputs = &output,
+        .readouts = cells,
       });
 
       return output;
@@ -853,5 +855,37 @@ TEST_CASE("Classic: усиленный изгиб симметричен и со
     CHECK(y <= 1);
     CHECK(y + sampleLfoShape(down, 1 - phase) == doctest::Approx(1));
     previous = y;
+  }
+}
+
+TEST_CASE("Random: окно истории охватывает восемь периодов на крайних Rate и пять секунд в ENV") {
+  for (const float rate : { 0.01f, 50.0f, 0.0f }) {
+    CAPTURE(rate);
+    LfoFixture fixture;
+    ReadoutCell cells[2];
+    cells[1].history = std::make_unique<ReadoutHistory>();
+    auto& history = *cells[1].history;
+    fixture.random(rate == 0 ? LFO_MODE::ENV : LFO_MODE::FREE, 75);
+    fixture.parameters[2].end = 0;
+    fixture.parameters[1].end = lfoRate(rate == 0 ? 2 : rate);
+    const uint32_t frames = (uint32_t)std::round(SAMPLE_RATE * (rate == 0 ? 5 : 8 / rate));
+
+    fixture.advance(0, cells);
+    for (int part = 1; part <= 3; part++) {
+      float output = 0;
+      for (uint32_t i = 0; i < frames / 2; i += 32) {
+        output = fixture.advance(32, cells);
+      }
+
+      const auto values = history.snapshot();
+      REQUIRE(values);
+      const size_t expected = part == 1 ? 257 : 513;
+      CHECK(values->size() >= expected - 1);
+      CHECK(values->size() <= expected);
+      CHECK(values->back() == output);
+      if (rate == 0) {
+        CHECK(std::ranges::all_of(*values, [output](float value) { return value == output; }));
+      }
+    }
   }
 }

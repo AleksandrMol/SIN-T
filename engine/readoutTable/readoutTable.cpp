@@ -29,6 +29,12 @@ void ReadoutTable::sync(const SynthModel& model, PlanExchange* exchange) {
 
     Entry entry = { module.descriptor, std::make_unique<ReadoutCell[]>(readouts.size()) };
 
+    for (size_t i = 0; i < readouts.size(); i++) {
+      if (readouts[i].kind == READOUT_KIND::HISTORY) {
+        entry.cells[i].history = std::make_unique<ReadoutHistory>();
+      }
+    }
+
     writeIdleReadouts({ entry.cells.get(), &readouts });
     this->entries.emplace(id, std::move(entry));
   }
@@ -41,21 +47,36 @@ ReadoutCell* ReadoutTable::find(ModuleId module) const {
 }
 
 std::optional<float> ReadoutTable::read(ModuleId module, std::string_view key) {
+  READOUT_KIND kind;
+  auto* cell = this->findCell(module, key, kind);
+
+  return cell && !cell->history ? std::optional(takeReadout(*cell, kind)) : std::nullopt;
+}
+
+std::optional<std::vector<float>> ReadoutTable::readHistory(ModuleId module, std::string_view key) const {
+  READOUT_KIND kind;
+  auto* cell = this->findCell(module, key, kind);
+
+  return cell && cell->history ? cell->history->snapshot() : std::vector<float>{};
+}
+
+ReadoutCell* ReadoutTable::findCell(ModuleId module, std::string_view key, READOUT_KIND& kind) const {
   const auto entry = this->entries.find(module);
 
   if (entry == this->entries.end()) {
-    return std::nullopt;
+    return nullptr;
   }
 
   const std::vector<ReadoutDescriptor>& readouts = entry->second.descriptor->readouts;
 
   for (size_t index = 0; index < readouts.size(); index++) {
     if (readouts[index].key == key) {
-      return takeReadout(entry->second.cells[index], readouts[index].kind);
+      kind = readouts[index].kind;
+      return &entry->second.cells[index];
     }
   }
 
-  return std::nullopt;
+  return nullptr;
 }
 
 void ReadoutTable::writeIdle() const {

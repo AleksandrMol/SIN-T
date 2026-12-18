@@ -24,6 +24,7 @@ class PluginEditorBackend final : public EditorBackend {
     float getDefaultValue(ModuleId module, const ParameterDescriptor& parameter) override;
     bool isExported(ModuleId module, const std::string& parameter) override;
     std::optional<float> readReadout(ModuleId module, std::string_view key) override;
+    std::optional<std::vector<float>> readHistory(ModuleId module, std::string_view key) override;
     std::string getClipboard() override;
     void setClipboard(std::string text) override;
     std::string getPresetName() override;
