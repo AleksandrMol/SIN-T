@@ -681,7 +681,7 @@ TEST_CASE("Classic: 64 узла сохраняются в пресете и бу
   LfoShape shape;
 
   for (size_t i = 0; i < MAX_LFO_NODES; i++) {
-    shape.push_back({ (float)i / (MAX_LFO_NODES - 1), (float)(i % 2), i % 2 ? -0.75f : 0.3f });
+    shape.push_back({ (float)i / (MAX_LFO_NODES - 1), (float)(i % 2), i % 2 ? -2.0f : 2.0f });
   }
 
   REQUIRE(model.apply(SetLfoShape{ id, shape }));
@@ -707,7 +707,7 @@ TEST_CASE("Classic: 64 узла сохраняются в пресете и бу
   CHECK_FALSE(model.apply(SetLfoShape{ id, large }));
   CHECK_FALSE(model.apply(SetLfoShape{ id, {} }));
   CHECK_FALSE(model.apply(SetLfoShape{ id, { { 0, 0 }, { 0.7f, 1 }, { 0.3f, 0 }, { 1, 1 } } }));
-  CHECK_FALSE(model.apply(SetLfoShape{ id, { { 0, 0, 2 }, { 1, 1 } } }));
+  CHECK_FALSE(model.apply(SetLfoShape{ id, { { 0, 0, 2.01f }, { 1, 1 } } }));
   CHECK_FALSE(model.apply(SetLfoShape{ id, { { 0, NAN }, { 1, 1 } } }));
   CHECK_FALSE(model.apply(SetLfoShape{ model.getOutputId(), shape }));
   CHECK(model.findModule(id)->lfoShape == shape);
@@ -837,4 +837,21 @@ TEST_CASE("Random RETRIG: новая последовательность с н�
   fixture.lfo.reset();
   fixture.lfo.rewind();
   CHECK(fixture.advance(0) == first);
+}
+
+TEST_CASE("Classic: усиленный изгиб симметричен и сохраняет монотонность") {
+  const LfoShape up = { { 0, 0, 2 }, { 1, 1 } };
+  const LfoShape down = { { 0, 0, -2 }, { 1, 1 } };
+  CHECK(sampleLfoShape(up, 0.5) > 0.94);
+  CHECK(sampleLfoShape(down, 0.5) < 0.06);
+  double previous = 0;
+
+  for (int i = 0; i <= 100; i++) {
+    const double phase = i / 100.0;
+    const double y = sampleLfoShape(up, phase);
+    CHECK(y >= previous);
+    CHECK(y <= 1);
+    CHECK(y + sampleLfoShape(down, 1 - phase) == doctest::Approx(1));
+    previous = y;
+  }
 }

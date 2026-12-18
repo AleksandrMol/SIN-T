@@ -10,6 +10,7 @@
 
 namespace {
   constexpr float MARGIN = 6;
+  constexpr float HIT_RADIUS = 9;
 
   /** Размеры области в rem, одинаковые для попадания мышью и отрисовки. */
   Rml::Vector2f extent(LfoScreen* screen) {
@@ -25,8 +26,32 @@ namespace {
   }
 
   Rml::Vector2f marker(const LfoShape& shape, size_t i) {
-    const float x = (shape[i].x + shape[i + 1].x) / 2;
-    return { x, (float)sampleLfoShape(shape, x) };
+    const auto& a = shape[i];
+    const auto& b = shape[i + 1];
+    return { (a.x + b.x) / 2, (float)sampleLfoSegment(a, b, 0.5) };
+  }
+
+  /** Одна ломаная для отрисовки и захвата мышью, включая узкие крутые участки. */
+  void trace(std::vector<Rml::Vector2f>& points, const LfoNode& a, const LfoNode& b,
+             Rml::Vector2f size, float margin = 0) {
+    points.clear();
+    const int steps = a.curve && bendable(a, b) ? std::max(16, 2 * (int)std::ceil(96 * (b.x - a.x))) : 1;
+
+    for (int step = 0; step <= steps; step++) {
+      const float t = (float)step / steps;
+      const float x = std::lerp(a.x, b.x, t);
+      const float y = step == 0 ? a.y : step == steps ? b.y : (float)sampleLfoSegment(a, b, t);
+      points.emplace_back(margin + x * size.x, margin + (1 - y) * size.y);
+    }
+  }
+
+  float distanceSquared(Rml::Vector2f p, Rml::Vector2f a, Rml::Vector2f b) {
+    const auto d = b - a;
+    const auto offset = p - a;
+    const float lengthSquared = d.DotProduct(d);
+    const float t = lengthSquared > 0 ? std::clamp(offset.DotProduct(d) / lengthSquared, 0.0f, 1.0f) : 0;
+    const auto delta = offset - d * t;
+    return delta.DotProduct(delta);
   }
 
   enum class HIT { EMPTY, NODE, MARKER, LINE };
@@ -36,10 +61,10 @@ namespace {
     size_t index = 0;
   };
 
-  /** Узлы имеют приоритет перед маркерами. На густой сетке берём ближайший. */
+  /** Выбираем ближайшую ручку, затем ближайший участок. */
   Handle pick(const LfoShape& shape, Rml::Vector2f p, Rml::Vector2f size) {
     Handle result;
-    float best = 36;
+    float best = HIT_RADIUS * HIT_RADIUS;
     const auto test = [&](float x, float y, Handle handle) {
       const float dx = p.x - x * size.x;
       const float dy = p.y - (1 - y) * size.y;
@@ -63,28 +88,29 @@ namespace {
     test(shape.front().x, shape.front().y, { HIT::NODE, 0 });
     test(shape.back().x, shape.back().y, { HIT::NODE, shape.size() - 1 });
 
-    if (result.kind == HIT::NODE) {
-      return result;
-    }
-
     Handle line;
+    float nearest = HIT_RADIUS * HIT_RADIUS;
+    std::vector<Rml::Vector2f> points;
 
     for (size_t i = 0; i + 1 < shape.size(); i++) {
       const auto& a = shape[i];
       const auto& b = shape[i + 1];
 
-      if (!bendable(a, b)) {
+      if (!bendable(a, b) || p.x < a.x * size.x - HIT_RADIUS || p.x > b.x * size.x + HIT_RADIUS) {
         continue;
       }
 
       const auto mid = marker(shape, i);
       test(mid.x, mid.y, { HIT::MARKER, i });
 
-      if (p.x >= a.x * size.x && p.x < b.x * size.x) {
-        const double y = sampleLfoShape(shape, p.x / size.x);
+      trace(points, a, b, size);
 
-        if (std::abs(p.y - (1 - y) * size.y) < 6) {
+      for (size_t j = 1; j < points.size(); j++) {
+        const float distance = distanceSquared(p, points[j - 1], points[j]);
+
+        if (distance < nearest) {
           line = { HIT::LINE, i };
+          nearest = distance;
         }
       }
     }
@@ -154,13 +180,12 @@ LfoShape LfoScreen::moveHandle(const LfoShape& original, Rml::Vector2f press, Rm
     }
   } else {
     const float direction = edited[i + 1].y > node.y ? 1 : -1;
-    const float change = direction * (press.y - mouse.y) / getUnitScale(this) / 48;
-    node.curve = std::clamp(node.curve + change, -1.0f, 1.0f);
+    const float change = direction * (press.y - mouse.y) / getUnitScale(this) / 40;
+    node.curve = std::clamp(node.curve + change, -MAX_LFO_CURVE, MAX_LFO_CURVE);
   }
 
   return edited;
 }
-
 
 void LfoScreen::refresh(const ModuleInstance& module) {
   const auto& values = module.parameters;
@@ -225,26 +250,20 @@ void LfoScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
   std::vector<Rml::Vector2f> points;
   const Rml::Colourb ink(159, 196, 245);
 
-  // Точные края участков сохраняют вертикальные скачки и независимые концы периода.
-  for (size_t i = 0; i < this->shape.size(); i++) {
-    const LfoNode& node = this->shape[i];
-    points.push_back(point(node.x, node.y));
+  // Своя нормаль на каждом конце участка. На остром изломе общая нормаль
+  // соседних участков ложилась вдоль линии и сводила толщину к нулю.
+  for (size_t i = 0; i + 1 < this->shape.size(); i++) {
+    const auto& a = this->shape[i];
+    const auto& b = this->shape[i + 1];
 
-    if (i + 1 == this->shape.size() || node.curve == 0) {
+    if (a.x == b.x && a.y == b.y) {
       continue;
     }
 
-    const float end = this->shape[i + 1].x;
-    const int steps = (int)std::ceil(128 * (end - node.x));
-
-    for (int step = 1; step < steps; step++) {
-      const float x = std::lerp(node.x, end, (float)step / steps);
-      points.push_back(point(x, (float)sampleLfoShape(this->shape, x)));
-    }
+    trace(points, a, b, { width, height }, margin);
+    builder.addLine(points, 5 * scale, withAlpha(ACCENT_COLOR, 70));
+    builder.addLine(points, 1.6f * scale, ink);
   }
-
-  builder.addLine(points, 5 * scale, withAlpha(ACCENT_COLOR, 70));
-  builder.addLine(points, 1.6f * scale, ink);
 
   for (size_t i = 0; i + 1 < this->shape.size(); i++) {
     if (bendable(this->shape[i], this->shape[i + 1])) {

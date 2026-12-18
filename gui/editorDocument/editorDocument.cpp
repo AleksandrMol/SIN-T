@@ -136,6 +136,7 @@ const char* const EDITOR_DOCUMENT = R"RML(
   .block:hover { box-shadow: #3d8de870 0rem 0rem 0rem 1rem, #000000c0 0rem 5rem 12rem; }
   .block.stub { box-shadow: #c0485c 0rem 0rem 0rem 1rem, #000000b0 0rem 4rem 10rem; }
   .block.small { width: 134rem; }
+  .block.lfo-block { width: 332rem; }
   /* Фокус (D-121): тонкая рамка в цвет акцента и мягкое свечение, при наведении тоже */
   .block.focused, .block.focused:hover {
     box-shadow: #6fa8ec 0rem 0rem 0rem 1rem, #3d8de860 0rem 0rem 12rem 3rem, #000000b0 0rem 4rem 10rem;
@@ -272,7 +273,7 @@ R"RML(
   .lfo-tools { margin-bottom: 4rem; }
   .lfo-tools .step-select { margin-right: 5rem; }
   .lfo-tools .lfo-grid { flex: 0 0 37rem; height: 20rem; decorator: plate(display 2rem none); }
-  .lfo-screen { height: 116rem; drag: drag; }
+  .lfo-screen { height: 176rem; drag: drag; }
   .lfo-options { margin-top: 4rem; justify-content: space-between; }
   .lfo-button {
     height: 20rem; line-height: 20rem; font-size: 10rem; font-weight: 600; text-align: center;
@@ -284,7 +285,7 @@ R"RML(
   .lfo-modes .lfo-button:nth-child(2) { width: 48rem; }
   .lfo-snap, .lfo-sync { width: 38rem; }
   .lfo-polarity { width: 56rem; }
-  .lfo-face .knob-cell { width: 59rem; }
+  .lfo-face .knob-cell { width: 79rem; }
   .lfo-face .lfo-smooth, .lfo-face.random .lfo-phase { display: none; }
   .lfo-face.random .lfo-smooth { display: block; }
   .lfo-face.random .lfo-tools, .lfo-face.free .lfo-delay, .lfo-face.free .lfo-fadeIn,

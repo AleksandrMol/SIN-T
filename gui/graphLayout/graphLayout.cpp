@@ -87,7 +87,7 @@ float getBlockHeight(const ModuleInstance& module) {
 
   if (descriptor.type == "lfo") {
     // Отступы, строка формы, экран, режимы, ряд ручек (D-154)
-    return FRAME_HEIGHT + 8 + 24 + 122 + 24 + 76;
+    return FRAME_HEIGHT + 8 + 24 + 182 + 24 + 76;
   }
 
   const uint32_t rows = ((uint32_t)descriptor.parameters.size() + KNOBS_PER_ROW - 1) / KNOBS_PER_ROW;
@@ -128,8 +128,13 @@ std::map<ModuleId, ModulePosition> computeLayout(const SynthModel& model, std::o
     modulatorTop = std::max(modulatorTop, top->second);
   }
 
-  for (size_t index = 0; index < modulators.size(); index++) {
-    positions[modulators[index]] = { MARGIN + (float)index * COLUMN_WIDTH, modulatorTop };
+  float left = MARGIN;
+
+  for (const ModuleId id : modulators) {
+    positions[id] = { left, modulatorTop };
+    const auto& module = *model.findModule(id);
+    // Панель LFO шире обычной на 80 rem.
+    left += COLUMN_WIDTH + (!module.isStub() && module.descriptor->type == "lfo" ? 80 : 0);
   }
 
   return positions;

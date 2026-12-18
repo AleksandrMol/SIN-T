@@ -182,8 +182,8 @@ TEST_CASE_FIXTURE(LfoFaceFixture, "LFO: независимые края, пре�
 TEST_CASE_FIXTURE(LfoFaceFixture, "LFO: изгиб за линию и выпрямление за маркер") {
   this->dragTo(this->point(0.25f, 0.25f), this->point(0.25f, 0.85f));
   REQUIRE(this->shape().size() == 2);
-  CHECK(this->shape()[0].curve == 1);
-  this->twice(0.5f, 0.707f);
+  CHECK(this->shape()[0].curve == 2);
+  this->twice(0.5f, 0.944f);
   REQUIRE(this->shape().size() == 2);
   CHECK(this->shape()[0].curve == 0);
 }
@@ -194,4 +194,14 @@ TEST_CASE_FIXTURE(LfoFaceFixture, "LFO: внутренний узел можно
   CHECK(this->shape().front().y == 0);
   CHECK(this->shape()[1].x == 0.4f);
   CHECK(this->shape()[1].y == doctest::Approx(0.5).epsilon(0.03));
+}
+
+TEST_CASE_FIXTURE(LfoFaceFixture, "LFO: захват рядом с узлом и сбоку от почти вертикальной линии") {
+  this->apply(SetLfoShape{ this->lfo, { { 0, 0 }, { 0.4f, 0 }, { 0.42f, 1 }, { 1, 1 } } });
+  const auto nearLine = this->point(0.405f, 0.25f) + Rml::Vector2f(8, 0);
+  this->dragTo(nearLine, nearLine - Rml::Vector2f(0, 40));
+  CHECK(this->shape()[1].curve == doctest::Approx(1));
+  this->dragTo(this->point(0.4f, 0) - Rml::Vector2f(7, 0), this->point(0.2f, 0.4f));
+  CHECK(this->shape()[1].x == doctest::Approx(0.2).epsilon(0.03));
+  CHECK(this->shape()[1].y == doctest::Approx(0.4).epsilon(0.03));
 }
