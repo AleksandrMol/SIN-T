@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "../../engine/modelTypes/modelTypes.h"
 #include "../meshElement/meshElement.h"
 
@@ -10,6 +12,8 @@ class LfoScreen : public MeshElement {
   public:
     using MeshElement::MeshElement;
 
+    bool setPointer(std::optional<float> pointer);
+    std::optional<float> getPointer() const;
     void refresh(const ModuleInstance& module);
     LfoShape doubleClick(Rml::Vector2f mouse);
     const LfoShape& getShape() const;
@@ -19,6 +23,7 @@ class LfoScreen : public MeshElement {
     void build(MeshBuilder& builder, Rml::Vector2f size, float scale) override;
 
   private:
+    std::optional<float> pointer;
     bool snap = false;
     LfoNode position(Rml::Vector2f mouse);
     LfoShape shape;

@@ -7,6 +7,9 @@
 #include <memory>
 
 namespace {
+  constexpr float PHASE_IDLE = -1.0f;
+  constexpr uint32_t READOUT_PHASE = 0;
+
   // Индексы в порядке parameters из описания
   constexpr uint32_t PARAM_WAVE = 0;
   constexpr uint32_t PARAM_DELAY = 3;
@@ -159,6 +162,7 @@ const ModuleDescriptor LFO_DESCRIPTOR = {
       .choices = { "Off", "On" },
     },
   },
+  .readouts = { { .key = LFO_PHASE_READOUT, .idleValue = PHASE_IDLE } },
   .isAllowedInPoly = true,
   .createProcessor = createLfoProcessor,
 };
@@ -239,6 +243,7 @@ void LfoProcessor::modulate(const ModulationChunk& chunk) {
 
   if (!this->started) {
     if (!free && !trigger && !chunk.voice->isVoice) {
+      writeReadout(chunk.readouts, READOUT_PHASE, PHASE_IDLE);
       chunk.outputs[0] = 0;
       return;
     }
@@ -270,6 +275,7 @@ void LfoProcessor::modulate(const ModulationChunk& chunk) {
 
       if (remaining > active) {
         this->delayProgress += active / delay;
+        writeReadout(chunk.readouts, READOUT_PHASE, PHASE_IDLE);
         chunk.outputs[0] = 0;
         return;
       }
@@ -286,6 +292,7 @@ void LfoProcessor::modulate(const ModulationChunk& chunk) {
   }
 
   this->render(chunk, active, isSynced);
+  writeReadout(chunk.readouts, READOUT_PHASE, this->wasRandom ? PHASE_IDLE : (float)this->previousPosition);
 }
 
 void LfoProcessor::render(const ModulationChunk& chunk, double active, bool isSynced) {

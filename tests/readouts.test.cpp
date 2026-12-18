@@ -10,6 +10,7 @@
 
 #include "../engine/engine/engine.h"
 #include "../engine/env/envProcessor.h"
+#include "../engine/lfo/lfoProcessor.h"
 #include "../engine/moduleCatalog/moduleCatalog.h"
 #include "../engine/readoutTable/readoutTable.h"
 #include "../engine/synthModel/synthModel.h"
@@ -487,6 +488,7 @@ TEST_CASE_FIXTURE(ReadoutFixture, "Показания не выделяют па
   const ModuleId env = this->add("env", generator);
   const ModuleId meter = this->add("test.meter");
 
+  this->route(this->add("lfo", generator), osc, "fine");
   this->route(env, osc, "level");
   REQUIRE(this->model->apply(Disconnect{ { generator, "out", this->model->getOutputId(), "in" } }).has_value());
   this->connect(generator, meter);
@@ -586,4 +588,48 @@ TEST_CASE_FIXTURE(ReadoutFixture, "Затухающий пресет не мен
   this->runLive(2048);
   CHECK(this->read(env, ENV_POSITION_READOUT) == ENV_POSITION_IDLE);
   this->engine.setLive(false);
+}
+
+TEST_CASE_FIXTURE(ReadoutFixture, "Classic FREE показывает фазу без нот и сбрасывает её при reset") {
+  const ModuleId lfo = this->add("lfo");
+  const auto [generator, osc] = this->addGenerator();
+
+  this->route(lfo, osc, "level");
+  this->set(lfo, "phase", 270);
+  this->apply();
+  this->run(9600);
+  CHECK(this->read(lfo, LFO_PHASE_READOUT) == doctest::Approx(0.15f));
+  this->engine.reset();
+  CHECK(this->read(lfo, LFO_PHASE_READOUT) == 0.75f);
+  this->run(2400);
+  CHECK(this->read(lfo, LFO_PHASE_READOUT) == doctest::Approx(0.85f));
+
+  REQUIRE(this->model->apply(RemoveRoute{ { lfo, "out" }, { osc, "level" } }).has_value());
+  this->apply();
+  this->run(256);
+  CHECK(this->read(lfo, LFO_PHASE_READOUT) == IDLE);
+}
+
+TEST_CASE_FIXTURE(ReadoutFixture, "Classic ENV скрывает фазу в Delay последней ноты и удерживает правый край") {
+  const auto [generator, osc] = this->addGenerator();
+  const ModuleId lfo = this->add("lfo", generator);
+
+  this->route(lfo, osc, "level");
+  this->set(lfo, "mode", (float)LFO_MODE::ENV);
+  this->set(lfo, "delay", 0.25f);
+  this->apply();
+  this->engine.noteOn(note(KEY_C4), 1.0f);
+  this->run(48000);
+  CHECK(this->read(lfo, LFO_PHASE_READOUT) == 1);
+  this->engine.noteOn(note(KEY_E4), 1.0f);
+  this->run(32);
+  CHECK(this->read(lfo, LFO_PHASE_READOUT) == IDLE);
+  this->run(9600);
+  const float phase = this->read(lfo, LFO_PHASE_READOUT);
+  CHECK(phase > 0);
+  CHECK(phase < 0.41f);
+  this->run(48000);
+  CHECK(this->read(lfo, LFO_PHASE_READOUT) == 1);
+  this->engine.reset();
+  CHECK(this->read(lfo, LFO_PHASE_READOUT) == IDLE);
 }

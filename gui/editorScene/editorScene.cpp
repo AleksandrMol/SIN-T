@@ -8,6 +8,7 @@
 
 #include "../../engine/env/envProcessor.h"
 #include "../../engine/filter/filterProcessor.h"
+#include "../../engine/lfo/lfoProcessor.h"
 #include "../../engine/oscillator/oscillatorProcessor.h"
 #include "../../engine/slotTable/slotTable.h"
 #include "../elementTools/elementTools.h"
@@ -276,18 +277,25 @@ void EditorScene::refreshEnvScreen(const EnvScreenView& view) {
 bool EditorScene::refreshReadouts(const std::set<ModuleId>& focus) {
   bool isChanged = false;
 
-  for (const EnvScreenView& view : this->envScreens) {
-    std::optional<float> pointer;
-
-    if (focus.contains(view.module)) {
-      const std::optional<float> position = this->backend.readReadout(view.module, ENV_POSITION_READOUT);
+  const auto readPointer = [&](ModuleId module, const char* key) -> std::optional<float> {
+    if (focus.contains(module)) {
+      const auto position = this->backend.readReadout(module, key);
 
       if (position && *position >= 0.0f) {
-        pointer = position;
+        return position;
       }
     }
 
-    isChanged = view.screen->setPointer(pointer) || isChanged;
+    return std::nullopt;
+  };
+
+  for (const EnvScreenView& view : this->envScreens) {
+    isChanged |= view.screen->setPointer(readPointer(view.module, ENV_POSITION_READOUT));
+  }
+
+  for (const LfoScreenView& view : this->lfoScreens) {
+    const auto phase = view.screen->getShape().empty() ? std::nullopt : readPointer(view.module, LFO_PHASE_READOUT);
+    isChanged |= view.screen->setPointer(phase);
   }
 
   return isChanged;

@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "../../engine/preset/preset.h"
+#include "../../gui/lfoScreen/lfoScreen.h"
 #include "../../gui/wireLayer/wireLayer.h"
 #include "./editorFixture.h"
 
@@ -204,4 +205,25 @@ TEST_CASE_FIXTURE(LfoFaceFixture, "LFO: захват рядом с узлом и
   this->dragTo(this->point(0.4f, 0) - Rml::Vector2f(7, 0), this->point(0.2f, 0.4f));
   CHECK(this->shape()[1].x == doctest::Approx(0.2).epsilon(0.03));
   CHECK(this->shape()[1].y == doctest::Approx(0.4).epsilon(0.03));
+}
+
+TEST_CASE_FIXTURE(LfoFaceFixture, "Указатель Classic обновляется только в фокусе и скрыт в Random") {
+  this->apply(AddRoute{ { { this->lfo, "out" }, { this->findModule("oscillator"), "level" }, 0.1f } });
+  auto* screen = dynamic_cast<LfoScreen*>(this->part("lfo-screen"));
+  REQUIRE(screen);
+  REQUIRE(this->plugin->activate(this->plugin, 48000, 1, 256));
+  std::array<float, 256> left{}, right{};
+  this->instance->engine.process(left.data(), right.data(), 256);
+  this->frame();
+  CHECK_FALSE(screen->getPointer());
+  this->click(this->blockTitle(this->lfo));
+  this->frame();
+  REQUIRE(screen->getPointer());
+  CHECK_FALSE(this->view->update());
+  this->instance->engine.process(left.data(), right.data(), 256);
+  CHECK(this->view->update());
+  CHECK_FALSE(this->view->update());
+  this->apply(SetParameter{ this->lfo, "type", 1 });
+  CHECK_FALSE(screen->getPointer());
+  this->plugin->deactivate(this->plugin);
 }

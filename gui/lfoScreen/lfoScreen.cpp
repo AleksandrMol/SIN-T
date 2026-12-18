@@ -215,6 +215,21 @@ void LfoScreen::refresh(const ModuleInstance& module) {
   this->markDirty();
 }
 
+bool LfoScreen::setPointer(std::optional<float> pointer) {
+  if (pointer == this->pointer) {
+    return false;
+  }
+
+  this->pointer = pointer;
+  this->markDirty();
+
+  return true;
+}
+
+std::optional<float> LfoScreen::getPointer() const {
+  return this->pointer;
+}
+
 void LfoScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
   if (this->columns == 0) {
     return;
@@ -274,5 +289,10 @@ void LfoScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
 
   for (const LfoNode& node : this->shape) {
     builder.addRing({ .center = point(node.x, node.y), .outerRadius = 3 * scale }, single(ink), single(ink));
+  }
+
+  if (this->pointer) {
+    const float x = *this->pointer;
+    builder.addLine(std::array{ point(x, 0), point(x, 1) }, scale, withAlpha(ink, 128));
   }
 }
