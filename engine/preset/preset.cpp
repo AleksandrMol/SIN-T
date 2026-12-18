@@ -321,7 +321,7 @@ namespace {
     }
 
     for (const ParameterDescriptor& parameter : module.descriptor->parameters) {
-      float value = parameter.defaultValue;
+      float value = module.defaultValue(parameter);
 
       if (!module.isStub() && values && values->contains(parameter.key)) {
         value = values->at(parameter.key).get<float>();

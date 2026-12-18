@@ -34,7 +34,7 @@ namespace {
   float readDefault(const MyPluginInstance* instance, const SlotInfo& info) {
     return instance->loadedModel->findModule(info.target.module)
       ? readValue(*instance->loadedModel, info)
-      : info.descriptor->defaultValue;
+      : instance->model->findModule(info.target.module)->defaultValue(*info.descriptor);
   }
 
   uint32_t my_plug_params_count(const clap_plugin_t *plugin) {

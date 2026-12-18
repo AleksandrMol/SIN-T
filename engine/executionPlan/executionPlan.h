@@ -12,6 +12,7 @@
 #include "../stubProcessor/stubProcessor.h"
 #include "../synthModel/synthModel.h"
 
+class LfoProcessor;
 class GeneratorProcessor;
 class PlanExchange;
 
@@ -97,6 +98,7 @@ struct StepBinding {
  * Голоса считаются по очереди, поэтому буферы у них общие, а свои только состояния модулей
  */
 struct GraphPlan {
+  std::vector<LfoClockBinding> lfoClocks;
   std::vector<AudioBuffer> buffers; // Память всех буферов, на неё указывают шаги
   std::vector<PlanStep> steps;
   std::vector<ModuleId> modules; // ID модулей шагов
@@ -125,6 +127,7 @@ struct PlanGenerator {
  */
 struct ExecutionPlan {
   GraphPlan main;
+  std::vector<LfoProcessor*> mainLfos;
   std::map<ModuleId, LfoShape> lfoShapes; // Одна неизменяемая форма на все голоса плана
   std::vector<std::unique_ptr<GraphPlan>> subgraphs;
   std::vector<PlanGenerator> generators;

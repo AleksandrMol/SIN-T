@@ -1517,3 +1517,63 @@ TEST_CASE_FIXTURE(ModulationFixture, "Модуляция не выделяет �
 
   CHECK(getAllocationCount() == before);
 }
+
+TEST_CASE_FIXTURE(ModulationFixture, "FREE в генераторе идёт без нот, поздний голос входит в общую фазу") {
+  const Voice voice = this->addDcGenerator();
+  const ModuleId lfo = this->add("lfo", voice.generator);
+
+  CHECK(this->model->findModule(lfo)->parameters.at("mode") == (float)LFO_MODE::RETRIG);
+  this->set(lfo, "mode", (float)LFO_MODE::FREE);
+  this->set(lfo, "polarity", 1);
+  this->route(lfo, voice.dc, "level", 0.5f);
+  this->apply();
+  this->run(6007, 17);
+  this->engine.noteOn(note(KEY_A4), 1);
+  CHECK(this->run(1).back() == doctest::Approx(0.5 * 6007 / 24000));
+  this->run(6005, 37);
+  this->engine.noteOn(note(KEY_C5), 1);
+  CHECK(this->run(1).back() == doctest::Approx(12013.0 / 24000));
+  CHECK(this->renderPhrase(1) == this->renderPhrase(511));
+}
+
+TEST_CASE_FIXTURE(ModulationFixture, "Глобальные RETRIG и ENV ждут ноту и запускаются при перекрытии") {
+  const ModuleId dc = this->addMainDc();
+  const ModuleId lfo = this->add("lfo");
+
+  CHECK(this->model->findModule(lfo)->parameters.at("mode") == (float)LFO_MODE::FREE);
+  SUBCASE("RETRIG") {
+    this->set(lfo, "mode", (float)LFO_MODE::RETRIG);
+  }
+  SUBCASE("ENV") {
+    this->set(lfo, "mode", (float)LFO_MODE::ENV);
+  }
+
+  this->set(lfo, "polarity", 1);
+  this->set(lfo, "phase", 90);
+  this->route(lfo, dc, "level", 1);
+  this->apply();
+  CHECK(this->run(4800).back() == 0);
+  this->engine.noteOn(note(KEY_A4), 1);
+  CHECK(this->run(12001).back() == doctest::Approx(0.75));
+  this->engine.noteOn(note(KEY_C5), 1);
+  CHECK(this->run(64).back() == doctest::Approx(0.25 + 63.0 / 24000));
+  CHECK(this->renderPhrase(7) == this->renderPhrase(512));
+}
+
+TEST_CASE_FIXTURE(ModulationFixture, "FREE: Velocity меняет скорость голоса, новый голос начинает с общей фазы") {
+  const Voice voice = this->addDcGenerator();
+  const ModuleId lfo = this->add("lfo", voice.generator);
+
+  this->set(lfo, "mode", (float)LFO_MODE::FREE);
+  this->set(lfo, "polarity", 1);
+  this->route(voice.generator, lfo, "rate", lfoRate(4) - lfoRate(2), "velocity");
+  this->route(lfo, voice.dc, "level", 0.5f);
+  this->apply();
+  this->engine.noteOn(note(KEY_A4), 1);
+  this->run(4800);
+  this->engine.noteOn(note(KEY_C5), 0.5f);
+
+  // Первый голос за 100 мс прошёл 0,4 цикла, новый стартует с общих 0,2.
+  CHECK(this->run(1).back() == doctest::Approx(0.3));
+  CHECK(this->renderPhrase(31) == this->renderPhrase(257));
+}

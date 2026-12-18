@@ -44,6 +44,7 @@ struct VoiceContext {
   float pitchBend; // Положение колеса -1..1: глобальное значение (D-027)
   bool gate; // Клавиша нажата
   bool isVoice = false; // Настоящая нота голоса. Вне голоса высота условная, по ней ничего не отслеживается
+  uint32_t noteOffset = 0; // При старте голоса: положение ноты внутри сетки
 };
 
 /**
@@ -83,6 +84,7 @@ struct ModulationChunk {
   float* outputs; // Значения выходов модуляции на конце участка, в порядке описания
   ReadoutCell* readouts = nullptr; // Ячейки показаний, как у ProcessChunk
   const LfoShape* lfoShape = nullptr;
+  double freePhase = 0; // Опорная фаза FREE на начало участка
 };
 
 /**

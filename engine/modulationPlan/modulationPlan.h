@@ -26,6 +26,8 @@ struct BaseValue {
 
 using ParameterBases = std::map<ModuleId, std::vector<BaseValue>>;
 
+struct LfoClock;
+
 /**
  * Один вклад в параметр: глубина × значение источника (D-025)
  */
@@ -44,6 +46,14 @@ struct ParameterBinding {
   std::vector<RouteBinding> routes;
 };
 
+struct LfoClockBinding {
+  LfoClock* clock;
+  ParameterBinding rate;
+  const BaseValue* sync;
+};
+
+void advanceLfoClocks(const std::vector<LfoClockBinding>& clocks, float tempo, float sampleRate);
+
 /**
  * Модулятор в конкретном голосе. Его параметры считаются прямо перед ним: вклады
  * уже посчитанных модуляторов текущие, а вклад замыкающего цикл маршрута — с прошлого шага (D-010)
@@ -54,6 +64,7 @@ struct ModulatorBinding {
   float* outputs;
   uint32_t outputCount;
   std::vector<ParameterBinding> parameters;
+  const LfoClock* clock = nullptr;
   const LfoShape* lfoShape = nullptr;
   ReadoutCell* readouts = nullptr; // Ячейки показаний. Есть только в одной зоне модуля, иначе экраны мигали бы (D-145)
 };

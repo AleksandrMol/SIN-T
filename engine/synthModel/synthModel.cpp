@@ -85,7 +85,7 @@ void SynthModel::insertModule(ModuleId id, const ModuleDescriptor* descriptor, s
   ModuleInstance module = { .id = id, .descriptor = descriptor, .owner = owner, .parameters = {} };
 
   for (const ParameterDescriptor& parameter : descriptor->parameters) {
-    module.parameters[parameter.key] = parameter.defaultValue;
+    module.parameters[parameter.key] = module.defaultValue(parameter);
   }
 
   this->modules.emplace(id, std::move(module));

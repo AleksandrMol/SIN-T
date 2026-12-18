@@ -1578,6 +1578,10 @@ TEST_CASE("Модуль из редактора получает слот, а х
   const clap_param_info_t rate = fixture.info(fixture.findSlot("G1 LFO 1 Rate"));
 
   CHECK(rate.default_value == doctest::Approx(fixture.value(rate.id)));
+  const clap_id mode = fixture.findSlot("G1 LFO 1 Mode");
+
+  CHECK(fixture.info(mode).default_value == 0.5);
+  CHECK(fixture.value(mode) == 0.5);
 
   const clap_id rateSlot = rate.id;
 

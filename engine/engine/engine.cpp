@@ -1,5 +1,7 @@
 #include "./engine.h"
 
+#include "../lfo/lfoProcessor.h"
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -395,6 +397,10 @@ void Engine::noteOn(const NoteAddress& note, float velocity) {
     modulator->reset();
   }
 
+  for (LfoProcessor* lfo : this->plan->mainLfos) {
+    lfo->trigger(this->chunkPosition);
+  }
+
   this->lastNote = note;
   this->lastNoteGate = true;
   this->isLastNoteSustained = false;
@@ -586,6 +592,7 @@ void Engine::modulate(ExecutionPlan& target, PARAMETER_UPDATE update) {
   runModulators(modulation, this->makeContext(), MAX_CHUNK_FRAMES, this->tempo, update);
 
   for (const PlanGenerator& generator : target.generators) {
+    advanceLfoClocks(generator.subgraph->lfoClocks, this->tempo, this->sampleRate);
     generator.processor->modulateVoices(generator, clock, update);
   }
 

@@ -1,5 +1,7 @@
 #include "./modulationPlan.h"
 
+#include "../lfo/lfoProcessor.h"
+
 #include <algorithm>
 
 namespace {
@@ -48,6 +50,9 @@ namespace {
     float tempo,
     bool isReadoutVoice
   ) {
+    const uint32_t offset = frames ? MAX_CHUNK_FRAMES - frames
+      : context.noteOffset ? context.noteOffset : MAX_CHUNK_FRAMES;
+
     modulator.processor->modulate({
       .frames = frames,
       .parameters = modulator.ramps,
@@ -56,7 +61,16 @@ namespace {
       .outputs = modulator.outputs,
       .readouts = isReadoutVoice ? modulator.readouts : nullptr,
       .lfoShape = modulator.lfoShape,
+      // При старте в середине сетки нужна фаза на сэмпле ноты. При переключении
+      // работающего голоса в FREE общий счётчик уже продвинут до конца участка.
+      .freePhase = modulator.clock ? modulator.clock->at(offset) : 0,
     });
+  }
+}
+
+void advanceLfoClocks(const std::vector<LfoClockBinding>& clocks, float tempo, float sampleRate) {
+  for (const auto& binding : clocks) {
+    binding.clock->advance(calculateReal(binding.rate), binding.sync->value > 0.5f, tempo, sampleRate);
   }
 }
 

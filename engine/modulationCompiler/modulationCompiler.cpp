@@ -1,5 +1,7 @@
 #include "./modulationCompiler.h"
 
+#include "../lfo/lfoProcessor.h"
+
 #include <algorithm>
 #include <compare>
 #include <cstddef>
@@ -299,7 +301,7 @@ namespace {
           : &generator->getVoiceSlots()[voice].at(source.id).modOutputs[output];
       }
 
-      std::vector<ParameterBinding> bindParameters(ModuleId id, ModuleId zone, uint32_t voice) {
+      std::vector<ParameterBinding> bindParameters(ModuleId id, ModuleId zone, uint32_t voice, bool sharedOnly = false) {
         const ModuleDescriptor* descriptor = this->model.findModule(id)->descriptor;
         ModuleSlot& slot = this->getSlots(zone, voice).at(id);
         std::vector<ParameterBinding> parameters;
@@ -313,6 +315,10 @@ namespace {
             }
 
             if (const ModuleInstance* source = this->findActiveSource(route, zone)) {
+              if (sharedOnly && this->findSourceZone(*source, zone) == zone) {
+                continue;
+              }
+
               const auto fade = this->plan.routeFades.find({ route.source, route.target });
 
               binding.routes.push_back({
@@ -356,8 +362,24 @@ namespace {
         graph.modulation.resize(graph.voices.size());
 
         std::map<ModuleId, ReadoutCell*> cells;
+        std::map<ModuleId, LfoClock*> clocks;
 
         for (const ModuleId id : order) {
+          ModuleSlot& first = this->getSlots(zone, 0).at(id);
+
+          if (first.descriptor == &LFO_DESCRIPTOR) {
+            auto* lfo = static_cast<LfoProcessor*>(first.processor.get());
+
+            if (zone == MAIN_ZONE) {
+              this->plan.mainLfos.push_back(lfo);
+            } else {
+              // Общая скорость включает глобальные источники, без вкладов отдельных голосов.
+              auto bindings = this->bindParameters(id, zone, 0, true);
+              clocks[id] = &lfo->clock;
+              graph.lfoClocks.push_back({ &lfo->clock, std::move(bindings[LFO_RATE]), bindings[LFO_SYNC].base });
+            }
+          }
+
           const auto& shape = this->model.findModule(id)->lfoShape;
 
           if (!shape.empty()) {
@@ -387,6 +409,7 @@ namespace {
               .outputs = slot.modOutputs.data(),
               .outputCount = (uint32_t)slot.modOutputs.size(),
               .parameters = this->bindParameters(id, zone, voice),
+              .clock = clocks.contains(id) ? clocks.at(id) : nullptr,
               .lfoShape = shape == this->plan.lfoShapes.end() ? nullptr : &shape->second,
               .readouts = moduleCells != cells.end() ? moduleCells->second : nullptr,
             });

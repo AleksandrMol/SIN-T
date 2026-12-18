@@ -45,6 +45,11 @@ struct ModuleInstance {
   std::shared_ptr<const ModuleDescriptor> stubDescriptor{};
   std::string stubData{};
 
+  float defaultValue(const ParameterDescriptor& parameter) const {
+    // D-151: у нового голосового LFO режим RETRIG, у глобального FREE.
+    return this->owner && this->descriptor->type == "lfo" && parameter.key == "mode" ? 1.0f : parameter.defaultValue;
+  }
+
   bool isStub() const {
     return this->stubDescriptor != nullptr;
   }

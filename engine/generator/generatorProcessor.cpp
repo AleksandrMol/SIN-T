@@ -89,9 +89,12 @@ void GeneratorProcessor::noteOn(
   this->segmentStarts[slot] = position;
 
   // Новая нота — самая поздняя: показания теперь пишет её голос (D-137)
+  VoiceContext context = this->makeContext(slot, plan.parameters, clock.pitchBend);
+  context.noteOffset = position;
+
   startModulation(
     plan.subgraph->modulation[slot],
-    this->makeContext(slot, plan.parameters, clock.pitchBend),
+    context,
     clock.tempo,
     true
   );

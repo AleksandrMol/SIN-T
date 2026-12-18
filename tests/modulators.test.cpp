@@ -106,7 +106,7 @@ namespace {
       const float rate = synced ? waveRate : lfoRate(waveRate);
       const float sync = synced ? 1.0f : 0.0f;
 
-      this->parameters = { { wave, wave }, { rate, rate }, { sync, sync }, {}, {}, {} };
+      this->parameters = { { wave, wave }, { rate, rate }, { sync, sync }, {}, {}, {}, {}, {} };
     }
 
     float advance(uint32_t frames) {
@@ -702,4 +702,65 @@ TEST_CASE("Classic: 64 узла сохраняются в пресете и бу
   invalid.modules.front().lfoShape.front().x = 0.1f;
   CHECK_FALSE(loadFragment(&registry, saveFragment(invalid)));
   CHECK_FALSE(model.apply(PasteModules{ invalid }));
+}
+
+TEST_CASE("LFO: Delay и Fade In делят участок с фазой, FREE игнорирует оба времени") {
+  LfoFixture fixture;
+  fixture.setParameters((float)LFO_WAVE::SQUARE, 1);
+  const auto& delay = *findByKey(LFO_DESCRIPTOR.parameters, "delay")->timeScale;
+  const float time = fromSeconds(delay, 0.01f);
+  fixture.parameters[3].end = time;
+  fixture.parameters[4].end = time;
+
+  SUBCASE("FREE") {
+    CHECK(fixture.advance(0) == 1);
+  }
+
+  SUBCASE("RETRIG") {
+    fixture.parameters[6].end = (float)LFO_MODE::RETRIG;
+    CHECK(fixture.advance(320) == 0);
+    CHECK(fixture.advance(400) == doctest::Approx(0.5f));
+    CHECK(fixture.advance(300) == 1);
+  }
+
+  SUBCASE("ENV, четверть задержки и четверть нарастания при смене темпа") {
+    fixture.parameters[2].end = 1;
+    fixture.parameters[3].end = fixture.parameters[4].end = parseTime(delay, "1/4", true).value();
+    fixture.parameters[6].end = (float)LFO_MODE::ENV;
+    CHECK(fixture.advance(12000) == 0);
+    fixture.tempo = 60;
+    CHECK(fixture.advance(48000) == doctest::Approx(0.5f));
+  }
+}
+
+TEST_CASE("Classic ENV проходит остаток формы один раз и удерживает правый край (D-151)") {
+  LfoFixture fixture;
+  fixture.setParameters((float)LFO_WAVE::SAW_UP, 1);
+  fixture.parameters[6].end = (float)LFO_MODE::ENV;
+  fixture.parameters[7].end = 90;
+  CHECK(fixture.advance(0) == doctest::Approx(-0.5));
+  CHECK(fixture.advance(12000) == doctest::Approx(0));
+  CHECK(fixture.advance(25000) == 1);
+  fixture.parameters[7].end = 0;
+  CHECK(fixture.advance(48000) == 1);
+  fixture.lfo.reset();
+  fixture.parameters[7].end = 360;
+  CHECK(fixture.advance(0) == 1);
+  CHECK(fixture.advance(100) == 1);
+  fixture.parameters[6].end = (float)LFO_MODE::RETRIG;
+  CHECK(fixture.advance(0) == -1);
+}
+
+TEST_CASE("FREE сохраняет разницу фаз после выравнивания скоростей") {
+  LfoFixture first;
+  LfoFixture second;
+  first.setParameters(2, 1);
+  second.setParameters(2, 2);
+  first.advance(6000);
+  second.advance(6000);
+  second.setParameters(2, 1);
+
+  for (int i = 0; i < 4; i++) {
+    CHECK(second.advance(4800) - first.advance(4800) == doctest::Approx(0.25));
+  }
 }

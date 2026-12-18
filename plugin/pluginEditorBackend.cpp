@@ -63,7 +63,13 @@ bool PluginEditorBackend::redo() {
 float PluginEditorBackend::getDefaultValue(ModuleId module, const ParameterDescriptor& parameter) {
   const ModuleInstance* loaded = this->instance->loadedModel->findModule(module);
 
-  return loaded ? loaded->parameters.at(parameter.key) : parameter.defaultValue;
+  if (loaded) {
+    return loaded->parameters.at(parameter.key);
+  }
+
+  const ModuleInstance* current = this->instance->model->findModule(module);
+
+  return current ? current->defaultValue(parameter) : parameter.defaultValue;
 }
 
 std::string PluginEditorBackend::getClipboard() {
