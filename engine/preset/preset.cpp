@@ -41,6 +41,31 @@ namespace {
 
   constexpr const char* FRAGMENT_KIND = "sint-fragment";
 
+  void readLfoShape(ModuleInstance& module, const json& entry) {
+    if (module.descriptor->type != "lfo" || !entry.contains("lfoShape")) {
+      return;
+    }
+
+    const json& nodes = entry.at("lfoShape");
+
+    if (!nodes.is_array() || nodes.size() > MAX_LFO_NODES) {
+      throw PresetError("неверный список узлов LFO");
+    }
+
+    for (const json& node : nodes) {
+      if (!node.is_object() || !node.at("x").is_number() || !node.at("y").is_number()
+        || !node.at("curve").is_number()) {
+        throw PresetError("неверный узел LFO");
+      }
+
+      module.lfoShape.push_back({ node.at("x").get<float>(), node.at("y").get<float>(), node.at("curve").get<float>() });
+    }
+
+    if (!isValidLfoShape(module.lfoShape)) {
+      throw PresetError("неверная форма LFO");
+    }
+  }
+
   json moduleToJson(const ModuleInstance& module) {
     if (module.isStub()) {
       json stub = json::parse(module.stubData);
@@ -77,6 +102,12 @@ namespace {
 
     if (module.position) {
       result["position"] = positionToJson(*module.position);
+    }
+
+    for (const LfoNode& node : module.lfoShape) {
+      result["lfoShape"].push_back({
+        { "x", toJsonNumber(node.x) }, { "y", toJsonNumber(node.y) }, { "curve", toJsonNumber(node.curve) },
+      });
     }
 
     if (!module.parameters.empty()) {
@@ -304,6 +335,7 @@ namespace {
     }
 
     if (!module.isStub()) {
+      readLfoShape(module, entry);
       module.enabled = entry.value("enabled", true);
     }
 
@@ -426,6 +458,8 @@ std::expected<SynthModel, std::string> loadModel(const ModuleRegistry* registry,
     }
 
     for (const auto& [id, entry] : settingEntries) {
+      readLfoShape(model.modules.at(id), *entry);
+
       if (entry->contains("enabled")) {
         throwIfFailed(model.apply(SetModuleEnabled{ id, entry->at("enabled").get<bool>() }));
       }

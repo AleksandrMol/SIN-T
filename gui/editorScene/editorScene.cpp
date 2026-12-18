@@ -200,8 +200,10 @@ void EditorScene::refreshKnob(KnobView& view) {
       continue;
     }
 
-    const ModOutputDescriptor* output = findByKey(model.findModule(route.source.module)->descriptor->modOutputs, route.source.output);
-    const bool isBipolar = output && output->polarity == MOD_POLARITY::BIPOLAR;
+    const ModuleInstance& source = *model.findModule(route.source.module);
+    const ModOutputDescriptor* output = findByKey(source.descriptor->modOutputs, route.source.output);
+    const bool unipolarLfo = !source.isStub() && source.descriptor->type == "lfo" && source.parameters.at("polarity") > 0.5f;
+    const bool isBipolar = output && output->polarity == MOD_POLARITY::BIPOLAR && !unipolarLfo;
 
     if (isBipolar) {
       low -= std::fabs(route.depth);

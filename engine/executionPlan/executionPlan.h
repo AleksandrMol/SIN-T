@@ -125,6 +125,7 @@ struct PlanGenerator {
  */
 struct ExecutionPlan {
   GraphPlan main;
+  std::map<ModuleId, LfoShape> lfoShapes; // Одна неизменяемая форма на все голоса плана
   std::vector<std::unique_ptr<GraphPlan>> subgraphs;
   std::vector<PlanGenerator> generators;
   std::vector<ModuleProcessor*> sharedModulators; // Глобальные экземпляры общих модуляторов (D-005)

@@ -45,6 +45,11 @@ struct SetTimeSync {
   float tempo; // BPM хоста в момент переключения
 };
 
+struct SetLfoShape {
+  ModuleId module;
+  LfoShape shape;
+};
+
 struct SetModuleEnabled {
   ModuleId module;
   bool enabled;
@@ -87,6 +92,7 @@ using Command = std::variant<
   Disconnect,
   SetParameter,
   SetTimeSync,
+  SetLfoShape,
   SetModuleEnabled,
   SetModulePosition,
   AddRoute,

@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "../lfo/lfoShape.h"
 #include "../moduleDescriptor/moduleDescriptor.h"
 
 // Постоянный ID модуля. Уникален во всей модели и не используется повторно
@@ -35,6 +36,7 @@ struct ModuleInstance {
   const ModuleDescriptor* descriptor;
   std::optional<ModuleId> owner; // Генератор, в подграфе которого лежит модуль. Пусто — главный граф
   std::map<std::string, float> parameters; // Базовые значения в реальных единицах, как в пресете (D-025)
+  LfoShape lfoShape{}; // Пусто до первой правки встроенной формы
   bool enabled = true; // Отключённый модуль пропускает сумму входов на выходы (D-040)
   std::optional<ModulePosition> position{}; // Пусто — блок ставит авторасстановка (D-065)
 

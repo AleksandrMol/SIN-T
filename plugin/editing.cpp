@@ -91,6 +91,12 @@ namespace {
       return;
     }
 
+    if (const auto* shape = std::get_if<SetLfoShape>(&command)) {
+      instance->engine.applyModel(*instance->model);
+      postValue(instance, { shape->module, "wave", (float)LFO_WAVE::CUSTOM });
+      return;
+    }
+
     if (const auto* sync = std::get_if<SetTimeSync>(&command)) {
       instance->engine.applyModel(*instance->model);
       my_plug_post_time_values(instance, sync->module, sync->parameter);

@@ -177,3 +177,17 @@ TEST_CASE_FIXTURE(OscillatorFixture, "Подсветка цели провода
 
   this->release();
 }
+
+TEST_CASE_FIXTURE(OscillatorFixture, "Размах на Fine учитывает переключение полярности LFO") {
+  this->apply(AddModule{ "lfo" });
+  const ModuleId lfo = this->findModule("lfo");
+
+  this->apply(AddRoute{ { { lfo, "out" }, { this->oscillator, "fine" }, 0.25f } });
+  const auto* fine = dynamic_cast<ParameterControl*>(this->knob(this->oscillator, "fine"));
+
+  REQUIRE(fine);
+  CHECK(fine->getModulationLow() < fine->getValue());
+  this->apply(SetParameter{ lfo, "polarity", 1.0f });
+  CHECK(fine->getModulationLow() == fine->getValue());
+  CHECK(fine->getModulationHigh() > fine->getValue());
+}

@@ -310,6 +310,20 @@ CommandResult SynthModel::execute(const SetTimeSync& command) {
   return result;
 }
 
+CommandResult SynthModel::execute(const SetLfoShape& command) {
+  auto module = this->modules.find(command.module);
+
+  if (module == this->modules.end() || module->second.isStub() || module->second.descriptor->type != "lfo"
+    || !isValidLfoShape(command.shape)) {
+    return std::unexpected("неверная форма LFO");
+  }
+
+  module->second.lfoShape = command.shape;
+  module->second.parameters.at("wave") = (float)LFO_WAVE::CUSTOM;
+
+  return std::nullopt;
+}
+
 CommandResult SynthModel::execute(const SetModuleEnabled& command) {
   const auto module = this->modules.find(command.module);
 
@@ -488,6 +502,10 @@ CommandResult SynthModel::execute(const PasteModules& command) {
   for (const ModuleInstance& module : fragment.modules) {
     const MODULE_ROLE role = module.descriptor->role;
     const bool isVoiceOutput = module.descriptor->type == VOICE_OUTPUT_DESCRIPTOR.type;
+    if (!module.lfoShape.empty() && (module.isStub() || module.descriptor->type != "lfo" || !isValidLfoShape(module.lfoShape))) {
+      return std::unexpected("неверная форма LFO");
+    }
+
     ModuleInstance pasted = module;
 
     pasted.id = ids.at(module.id);

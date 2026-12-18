@@ -68,6 +68,7 @@ add_library(sint_engine STATIC
   engine/filter/filterProcessor.cpp
   engine/generator/generatorProcessor.cpp
   engine/lfo/lfoProcessor.cpp
+  engine/lfo/lfoShape.cpp
   engine/timeScale/timeScale.cpp
   engine/macros/macrosProcessor.cpp
   engine/modulationCompiler/modulationCompiler.cpp

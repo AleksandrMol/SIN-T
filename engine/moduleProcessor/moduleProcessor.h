@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 
+#include "../lfo/lfoShape.h"
 #include "../readout/readout.h"
 
 // Максимальная длина куска обработки в сэмплах (D-008)
@@ -81,6 +82,7 @@ struct ModulationChunk {
   float tempo; // BPM
   float* outputs; // Значения выходов модуляции на конце участка, в порядке описания
   ReadoutCell* readouts = nullptr; // Ячейки показаний, как у ProcessChunk
+  const LfoShape* lfoShape = nullptr;
 };
 
 /**

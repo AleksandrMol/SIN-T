@@ -358,6 +358,12 @@ namespace {
         std::map<ModuleId, ReadoutCell*> cells;
 
         for (const ModuleId id : order) {
+          const auto& shape = this->model.findModule(id)->lfoShape;
+
+          if (!shape.empty()) {
+            this->plan.lfoShapes.try_emplace(id, shape);
+          }
+
           ReadoutCell* moduleCells = this->readouts && this->readoutZones.at(id) == zone ? this->readouts->find(id) : nullptr;
 
           if (moduleCells) {
@@ -373,6 +379,7 @@ namespace {
           for (const ModuleId id : order) {
             ModuleSlot& slot = voiceSlots.at(id);
             const auto moduleCells = cells.find(id);
+            const auto shape = this->plan.lfoShapes.find(id);
 
             modulation.modulators.push_back({
               .processor = slot.processor.get(),
@@ -380,6 +387,7 @@ namespace {
               .outputs = slot.modOutputs.data(),
               .outputCount = (uint32_t)slot.modOutputs.size(),
               .parameters = this->bindParameters(id, zone, voice),
+              .lfoShape = shape == this->plan.lfoShapes.end() ? nullptr : &shape->second,
               .readouts = moduleCells != cells.end() ? moduleCells->second : nullptr,
             });
           }

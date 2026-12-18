@@ -54,6 +54,7 @@ struct ModulatorBinding {
   float* outputs;
   uint32_t outputCount;
   std::vector<ParameterBinding> parameters;
+  const LfoShape* lfoShape = nullptr;
   ReadoutCell* readouts = nullptr; // Ячейки показаний. Есть только в одной зоне модуля, иначе экраны мигали бы (D-145)
 };
 

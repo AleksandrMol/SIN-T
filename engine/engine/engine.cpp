@@ -26,6 +26,7 @@ namespace {
       const ModuleInstance& module = left.second;
 
       return left.first == right.first
+        && module.lfoShape == right.second.lfoShape
         && module.enabled == right.second.enabled
         && (module.descriptor->role != MODULE_ROLE::GENERATOR
           || module.parameters.at("polyphony") == right.second.parameters.at("polyphony"));

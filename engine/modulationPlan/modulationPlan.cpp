@@ -55,6 +55,7 @@ namespace {
       .tempo = tempo,
       .outputs = modulator.outputs,
       .readouts = isReadoutVoice ? modulator.readouts : nullptr,
+      .lfoShape = modulator.lfoShape,
     });
   }
 }

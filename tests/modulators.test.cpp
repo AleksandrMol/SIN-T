@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
 #include "./lfoTime.h"
+#include "../engine/moduleCatalog/moduleCatalog.h"
+#include "../engine/preset/preset.h"
 
 #include <cmath>
 #include <cstdint>
@@ -104,7 +106,7 @@ namespace {
       const float rate = synced ? waveRate : lfoRate(waveRate);
       const float sync = synced ? 1.0f : 0.0f;
 
-      this->parameters = { { wave, wave }, { rate, rate }, { sync, sync }, {}, {} };
+      this->parameters = { { wave, wave }, { rate, rate }, { sync, sync }, {}, {}, {} };
     }
 
     float advance(uint32_t frames) {
@@ -625,4 +627,79 @@ TEST_CASE("Rate растёт от длинного периода к корот�
     CHECK(parseTime(rate, formatTime(rate, position, true), true) == position);
     CHECK(findTimePosition(rate, period, true, 120.0f) == position);
   }
+}
+
+TEST_CASE("Classic: шесть редактируемых шаблонов и независимые края (D-153)") {
+  for (int wave = 0; wave < (int)LFO_WAVE::CUSTOM; wave++) {
+    CHECK(isValidLfoShape(getLfoTemplate((LFO_WAVE)wave)));
+  }
+
+  const auto& sine = getLfoTemplate(LFO_WAVE::SINE);
+  const auto& square = getLfoTemplate(LFO_WAVE::SQUARE);
+  const auto& down = getLfoTemplate(LFO_WAVE::SAW_DOWN);
+
+  CHECK(sampleLfoShape(sine, 0.125) == doctest::Approx(0.5 + std::sqrt(0.125)));
+  CHECK(sampleLfoShape(square, 0.499999) == 1);
+  CHECK(sampleLfoShape(square, 0.5) == 0);
+  CHECK(sampleLfoShape(down, 0) == 1);
+  CHECK(sampleLfoShape(down, 1) == 0);
+  CHECK(sampleLfoShape(getLfoTemplate(LFO_WAVE::FLAT), 0.7) == 0.5);
+
+  const LfoShape jumps = { { 0, 0 }, { 0, 1 }, { 0.5f, 0 }, { 0.5f, 1 }, { 0.5f, 0.25f }, { 1, 0 }, { 1, 1 } };
+
+  CHECK(isValidLfoShape(jumps));
+  CHECK(sampleLfoShape(jumps, 0) == 1);
+  CHECK(sampleLfoShape(jumps, 0.5) == 0.25);
+  CHECK(sampleLfoShape(jumps, 1) == 1);
+}
+
+TEST_CASE("Classic: скачок меандра и начало нового цикла без сглаживания формы") {
+  LfoFixture fixture;
+
+  fixture.setParameters((float)LFO_WAVE::SQUARE, 1);
+  fixture.parameters[5] = { 1, 1 };
+  CHECK(fixture.advance(0) == 1);
+  CHECK(fixture.advance(24001) == 0);
+  CHECK(fixture.advance(24000) == 1);
+}
+
+TEST_CASE("Classic: 64 узла сохраняются в пресете и буфере, неверная правка отклоняется") {
+  ModuleRegistry registry;
+  REQUIRE(addAllModules(registry).has_value());
+  SynthModel model(&registry);
+  const ModuleId id = **model.apply(AddModule{ "lfo" });
+  LfoShape shape;
+
+  for (size_t i = 0; i < MAX_LFO_NODES; i++) {
+    shape.push_back({ (float)i / (MAX_LFO_NODES - 1), (float)(i % 2), i % 2 ? -0.75f : 0.3f });
+  }
+
+  REQUIRE(model.apply(SetLfoShape{ id, shape }));
+  REQUIRE(model.apply(SetParameter{ id, "polarity", 1 }));
+  const auto loaded = loadModel(&registry, saveModel(model));
+
+  REQUIRE(loaded);
+  CHECK(loaded->findModule(id)->lfoShape == shape);
+  CHECK(loaded->findModule(id)->parameters.at("wave") == (float)LFO_WAVE::CUSTOM);
+  CHECK(loaded->findModule(id)->parameters.at("polarity") == 1);
+  const auto fragment = copyFragment(model, { id });
+  const auto copied = loadFragment(&registry, saveFragment(fragment));
+
+  REQUIRE(copied);
+  CHECK(*copied == fragment);
+
+  auto large = shape;
+  large.push_back({ 1, 0 });
+  CHECK_FALSE(model.apply(SetLfoShape{ id, large }));
+  CHECK_FALSE(model.apply(SetLfoShape{ id, {} }));
+  CHECK_FALSE(model.apply(SetLfoShape{ id, { { 0, 0 }, { 0.7f, 1 }, { 0.3f, 0 }, { 1, 1 } } }));
+  CHECK_FALSE(model.apply(SetLfoShape{ id, { { 0, 0, 2 }, { 1, 1 } } }));
+  CHECK_FALSE(model.apply(SetLfoShape{ id, { { 0, NAN }, { 1, 1 } } }));
+  CHECK_FALSE(model.apply(SetLfoShape{ model.getOutputId(), shape }));
+  CHECK(model.findModule(id)->lfoShape == shape);
+
+  auto invalid = fragment;
+  invalid.modules.front().lfoShape.front().x = 0.1f;
+  CHECK_FALSE(loadFragment(&registry, saveFragment(invalid)));
+  CHECK_FALSE(model.apply(PasteModules{ invalid }));
 }

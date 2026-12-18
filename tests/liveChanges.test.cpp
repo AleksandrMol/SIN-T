@@ -1524,3 +1524,21 @@ TEST_CASE("Обмен планами: память освобождается т
   exchange.collect();
   CHECK(watcher.expired());
 }
+
+TEST_CASE_FIXTURE(DcFixture, "Правка формы Classic под звук плавно обновляет все узлы (D-153)") {
+  const ModuleId lfo = this->add("lfo");
+
+  this->command(SetLfoShape{ lfo, { { 0, 0 }, { 1, 0 } } });
+  this->command(AddRoute{ { { lfo, "out" }, { this->dc, "level" }, 0.25f } });
+  this->edit();
+  CHECK(this->runAndUpdate().back() == doctest::Approx(0.25f));
+
+  this->command(SetLfoShape{ lfo, { { 0, 1 }, { 1, 1 } } });
+  this->edit();
+  this->checkSmooth(this->runAndUpdate(), 0.25f, 0.75f);
+
+  this->set(lfo, "polarity", 1.0f);
+  this->command(SetLfoShape{ lfo, { { 0, 0 }, { 1, 0 } } });
+  this->edit();
+  this->checkSmooth(this->runAndUpdate(), 0.75f, 0.5f);
+}
