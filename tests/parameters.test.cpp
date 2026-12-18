@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "./lfoTime.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -1570,7 +1572,7 @@ TEST_CASE("Модуль из редактора получает слот, а х
   REQUIRE(fixture.rescans.size() == 1);
   CHECK((fixture.rescans[0] & CLAP_PARAM_RESCAN_INFO) != 0);
   CHECK((fixture.rescans[0] & CLAP_PARAM_RESCAN_VALUES) != 0);
-  CHECK(fixture.countVisible() == visible + 4);
+  CHECK(fixture.countVisible() == visible + LFO_DESCRIPTOR.parameters.size());
 
   // Этого модуля нет в загруженной модели: значение по умолчанию берётся из описания (D-061)
   const clap_param_info_t rate = fixture.info(fixture.findSlot("G1 LFO 1 Rate"));
@@ -1733,7 +1735,7 @@ TEST_CASE("Значение хоста не достаётся новому па
 
   fixture.mainThread();
 
-  CHECK(fixture.model().findModule(other)->parameters.at("rate") == 2.0f);
+  CHECK(fixture.model().findModule(other)->parameters.at("rate") == lfoRate(2.0f));
 }
 
 TEST_CASE("Ревизия растёт при изменении значения хостом и замене состояния: редактор перечитывает модель") {
@@ -1999,4 +2001,35 @@ TEST_CASE("Неактивный плагин: под ID генератора в 
   CHECK(fixture.model().findModule(generator)->descriptor->type == "filter");
   fixture.start();
   fixture.process(256);
+}
+
+TEST_CASE("BPM переводит Rate, Delay и Fade In одной отменяемой правкой (D-150)") {
+  ParamsFixture fixture;
+  const ModuleId lfo = **my_plug_apply_command(fixture.instance(), AddModule{ "lfo", fixture.findModule("generator") });
+  const auto values = [&]() { return fixture.model().findModule(lfo)->parameters; };
+  const auto& rate = *findByKey(LFO_DESCRIPTOR.parameters, "rate")->timeScale;
+  const auto& delay = *findByKey(LFO_DESCRIPTOR.parameters, "delay")->timeScale;
+  const auto& fade = *findByKey(LFO_DESCRIPTOR.parameters, "fadeIn")->timeScale;
+
+  CHECK(values().at("rate") == lfoRate(2.0f));
+  CHECK(values().at("delay") == 0.0f);
+  CHECK(values().at("fadeIn") == 0.0f);
+  fixture.apply(SetParameter{ lfo, "delay", fromSeconds(delay, 0.26f) });
+  fixture.apply(SetParameter{ lfo, "fadeIn", fromSeconds(fade, 1.0f) });
+  const auto before = values();
+
+  fixture.instance()->hostTempo = 120.0f;
+  fixture.apply(SetParameter{ lfo, "sync", 1.0f });
+  CHECK(formatTime(rate, values().at("rate"), true) == "1/4");
+  CHECK(formatTime(delay, values().at("delay"), true) == "1/8");
+  CHECK(formatTime(fade, values().at("fadeIn"), true) == "1/2");
+  REQUIRE(my_plug_undo(fixture.instance()));
+  CHECK(values() == before);
+
+  fixture.instance()->hostTempo = 60.0f;
+  fixture.apply(SetParameter{ lfo, "sync", 1.0f });
+  CHECK(formatTime(rate, values().at("rate"), true) == "1/8");
+  fixture.instance()->hostTempo = 120.0f;
+  fixture.apply(SetParameter{ lfo, "sync", 0.0f });
+  CHECK(values().at("rate") == doctest::Approx(lfoRate(4.0f)));
 }

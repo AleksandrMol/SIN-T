@@ -38,13 +38,13 @@
       "type": "lfo",
       "typeVersion": 1,
       "owner": 2,
-      "parameters": { "rate": 5 }
+      "parameters": { "wave": 0, "rate": 0.7296544716967759 }
     },
     {
       "id": 9,
       "type": "lfo",
       "typeVersion": 1,
-      "parameters": { "wave": 1, "sync": 1, "division": 7 }
+      "parameters": { "wave": 1, "sync": 1, "rate": 0.5789473684210527 }
     }
   ],
   "connections": [

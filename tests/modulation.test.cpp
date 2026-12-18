@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "./lfoTime.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -219,7 +221,7 @@ namespace {
       const ModuleId lfo = this->add("lfo", owner);
 
       this->set(lfo, "wave", LFO_SQUARE);
-      this->set(lfo, "rate", LFO_SLOW);
+      this->set(lfo, "rate", lfoRate(LFO_SLOW));
 
       return lfo;
     }
@@ -422,8 +424,10 @@ TEST_CASE_FIXTURE(ModulationFixture, "Значения модуляции не �
   const ModuleId lfo = this->add("lfo", voice.generator);
   const ModuleId mainLfo = this->add("lfo");
 
-  this->set(lfo, "rate", 7.0f);
-  this->set(mainLfo, "rate", 11.0f);
+  this->set(lfo, "wave", 0.0f);
+  this->set(lfo, "rate", lfoRate(7.0f));
+  this->set(mainLfo, "wave", 0.0f);
+  this->set(mainLfo, "rate", lfoRate(11.0f));
   this->route(env, voice.dc, "level", 0.5f);
   this->route(lfo, voice.dc, "level", 0.25f);
   this->route(mainLfo, voice.dc, "level", 0.125f);
@@ -448,7 +452,8 @@ TEST_CASE_FIXTURE(ModulationFixture, "Настоящие модули с мод�
   const ModuleId env = this->addEnv(generator, 0.02f, 0.05f, 0.5f, 0.1f);
   const ModuleId lfo = this->add("lfo", generator);
 
-  this->set(lfo, "rate", 17.0f);
+  this->set(lfo, "wave", 0.0f);
+  this->set(lfo, "rate", lfoRate(17.0f));
   this->set(amp, "gain", 0.25f);
   this->set(amp, "velocity", 0.5f);
   this->set(osc, "level", 0.5f);
@@ -572,7 +577,8 @@ TEST_CASE_FIXTURE(ModulationFixture, "Голос видит глобальный
   const ModuleId lfo = this->add("lfo");
 
   this->set(voice.dc, "level", 0.5f);
-  this->set(lfo, "rate", 50.0f);
+  this->set(lfo, "wave", 0.0f);
+  this->set(lfo, "rate", lfoRate(50.0f));
   this->route(lfo, voice.dc, "level", 0.5f);
   this->apply();
   this->engine.noteOn(note(KEY_A4), 1.0f);
@@ -587,7 +593,8 @@ TEST_CASE_FIXTURE(ModulationFixture, "LFO главного графа не пе�
     const ModuleId dc = this->addMainDc(0.5f);
     const ModuleId lfo = this->add("lfo");
 
-    this->set(lfo, "rate", 5.0f);
+    this->set(lfo, "wave", 0.0f);
+    this->set(lfo, "rate", lfoRate(5.0f));
     this->route(lfo, dc, "level", 0.5f);
     this->apply();
 
@@ -605,7 +612,8 @@ TEST_CASE_FIXTURE(ModulationFixture, "LFO главного графа не пе�
     const ModuleId lfo = this->add("lfo", voice.generator);
 
     this->set(voice.dc, "level", 0.5f);
-    this->set(lfo, "rate", 5.0f);
+    this->set(lfo, "wave", 0.0f);
+    this->set(lfo, "rate", lfoRate(5.0f));
     this->route(lfo, voice.dc, "level", 0.5f);
     this->apply();
 
@@ -1456,7 +1464,8 @@ TEST_CASE_FIXTURE(ModulationFixture, "Reset возвращает модулят�
   const ModuleId dc = this->addMainDc(0.5f);
   const ModuleId lfo = this->add("lfo");
 
-  this->set(lfo, "rate", 5.0f);
+  this->set(lfo, "wave", 0.0f);
+  this->set(lfo, "rate", lfoRate(5.0f));
   this->route(lfo, dc, "level", 0.5f);
   this->apply();
 

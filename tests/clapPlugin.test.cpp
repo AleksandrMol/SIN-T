@@ -963,7 +963,7 @@ namespace {
       Connect{ { amp, "out", model.getOutputId(), "in" } },
       SetParameter{ amp, "gain", 0.0f },
       SetParameter{ lfo, "wave", 3.0f },
-      SetParameter{ lfo, "sync", 1.0f },
+      SetTimeSync{ lfo, "sync", 1.0f, 120.0f },
       AddRoute{ { { lfo, "out" }, { amp, "gain" }, 1.0f } },
     }) {
       REQUIRE(model.apply(command).has_value());

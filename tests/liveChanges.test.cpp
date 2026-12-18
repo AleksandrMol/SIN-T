@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "./lfoTime.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -1085,7 +1087,8 @@ TEST_CASE("Живой режим: старый план продолжает с�
   DcFixture fixture;
   const ModuleId lfo = fixture.add("lfo");
 
-  fixture.set(lfo, "rate", 50.0f);
+  fixture.set(lfo, "wave", 0.0f);
+  fixture.set(lfo, "rate", lfoRate(50.0f));
   fixture.command(AddRoute{ { { lfo, "out" }, { fixture.dc, "level" }, 0.25f } });
   fixture.edit();
   fixture.runAndUpdate();

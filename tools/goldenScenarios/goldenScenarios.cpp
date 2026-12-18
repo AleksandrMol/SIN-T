@@ -58,7 +58,7 @@ const std::vector<GoldenScenario>& getGoldenScenarios() {
     {
       // Нот больше полифонии, времена не кратны сетке 32, другая частота дискретизации
       .name = "full-chain",
-      .presetPath = "tests/golden/full-chain.sintpreset",
+      .presetPath = "tests/golden/full-chain-rate.sintpreset",
       .notes = {
         { .key = 48, .startFrame = 7, .endFrame = 20011, .velocity = 1.0 },
         { .key = 55, .startFrame = 5003, .endFrame = 26017, .velocity = 0.8 },

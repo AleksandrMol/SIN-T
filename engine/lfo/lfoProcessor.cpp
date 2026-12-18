@@ -1,6 +1,5 @@
 #include "./lfoProcessor.h"
 
-#include <array>
 #include <cmath>
 #include <memory>
 #include <numbers>
@@ -10,7 +9,6 @@ namespace {
   constexpr uint32_t PARAM_WAVE = 0;
   constexpr uint32_t PARAM_RATE = 1;
   constexpr uint32_t PARAM_SYNC = 2;
-  constexpr uint32_t PARAM_DIVISION = 3;
 
   enum class LFO_WAVE {
     SINE,
@@ -19,32 +17,8 @@ namespace {
     SQUARE,
   };
 
-  constexpr float SECONDS_PER_MINUTE = 60.0f;
-
-  // Длительность периода в четвертных нотах, от самых длинных к самым коротким.
-  // Индекс хранится в пресетах: значения можно только дописывать в конец
-  constexpr std::array<float, 18> QUARTERS_PER_CYCLE = {
-    6.0f, // 1/1 с точкой
-    4.0f, // 1/1
-    3.0f, // 1/2 с точкой
-    8.0f / 3.0f, // триоль 1/1
-    2.0f, // 1/2
-    1.5f, // 1/4 с точкой
-    4.0f / 3.0f, // триоль 1/2
-    1.0f, // 1/4
-    0.75f, // 1/8 с точкой
-    2.0f / 3.0f, // триоль 1/4
-    0.5f, // 1/8
-    0.375f, // 1/16 с точкой
-    1.0f / 3.0f, // триоль 1/8
-    0.25f, // 1/16
-    0.1875f, // 1/32 с точкой
-    1.0f / 6.0f, // триоль 1/16
-    0.125f, // 1/32
-    1.0f / 12.0f, // триоль 1/32
-  };
-
-  constexpr float DIVISION_QUARTER = 7.0f;
+  const TimeScale RATE = { .syncKey = "sync", .minSeconds = 1.0f / 50.0f, .maxSeconds = 100.0f, .isFrequency = true };
+  const TimeScale TIME = { .syncKey = "sync", .minSeconds = 0.001f, .maxSeconds = 30.0f, .isZeroAtMinimum = true, .hasZeroStep = true };
 
   float calculateWave(LFO_WAVE wave, double phase) {
     switch (wave) {
@@ -80,24 +54,23 @@ const ModuleDescriptor LFO_DESCRIPTOR = {
       .name = "Wave",
       .minValue = (float)LFO_WAVE::SINE,
       .maxValue = (float)LFO_WAVE::SQUARE,
-      .defaultValue = (float)LFO_WAVE::SINE,
+      .defaultValue = (float)LFO_WAVE::SAW,
       .isStepped = true,
       .isModulatable = true,
-      .choices = { "Sine", "Triangle", "Saw", "Square" },
+      .choices = { "Sine", "Triangle", "Saw Up", "Square" },
     },
     {
       .key = "rate",
       .name = "Rate",
-      .minValue = 0.01f,
-      .maxValue = 50.0f,
-      .defaultValue = 2.0f,
-      .curve = PARAM_CURVE::LOG,
-      .unit = "Hz",
+      .minValue = 0.0f,
+      .maxValue = 1.0f,
+      .defaultValue = fromSeconds(RATE, 0.5f),
       .isModulatable = true,
+      .timeScale = RATE,
     },
     {
       .key = "sync",
-      .name = "Sync",
+      .name = "BPM",
       .minValue = 0.0f,
       .maxValue = 1.0f,
       .defaultValue = 0.0f,
@@ -105,17 +78,22 @@ const ModuleDescriptor LFO_DESCRIPTOR = {
       .choices = { "Off", "On" },
     },
     {
-      .key = "division",
-      .name = "Division",
+      .key = "delay",
+      .name = "Delay",
       .minValue = 0.0f,
-      .maxValue = (float)QUARTERS_PER_CYCLE.size() - 1.0f,
-      .defaultValue = DIVISION_QUARTER,
-      .isStepped = true,
+      .maxValue = 1.0f,
+      .defaultValue = 0.0f,
       .isModulatable = true,
-      .choices = {
-        "1/1.", "1/1", "1/2.", "1/1T", "1/2", "1/4.", "1/2T", "1/4", "1/8.", "1/4T",
-        "1/8", "1/16.", "1/8T", "1/16", "1/32.", "1/16T", "1/32", "1/32T",
-      },
+      .timeScale = TIME,
+    },
+    {
+      .key = "fadeIn",
+      .name = "Fade In",
+      .minValue = 0.0f,
+      .maxValue = 1.0f,
+      .defaultValue = 0.0f,
+      .isModulatable = true,
+      .timeScale = TIME,
     },
   },
   .isAllowedInPoly = true,
@@ -134,8 +112,7 @@ void LfoProcessor::process(const ProcessChunk&) {}
 
 void LfoProcessor::modulate(const ModulationChunk& chunk) {
   const bool isSynced = chunk.parameters[PARAM_SYNC].end > 0.5f;
-  const float quarters = QUARTERS_PER_CYCLE[(size_t)chunk.parameters[PARAM_DIVISION].end];
-  const float frequency = isSynced ? chunk.tempo / SECONDS_PER_MINUTE / quarters : chunk.parameters[PARAM_RATE].end;
+  const float frequency = 1.0f / toSeconds(RATE, chunk.parameters[PARAM_RATE].end, isSynced, chunk.tempo);
 
   this->phase = std::fmod(this->phase + (double)frequency * chunk.frames / this->sampleRate, 1.0);
 

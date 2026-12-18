@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "./lfoTime.h"
+
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -7,7 +9,6 @@
 #include "../engine/builtinModules/builtinModules.h"
 #include "../engine/env/envProcessor.h"
 #include "./envTime.h"
-#include "../engine/lfo/lfoProcessor.h"
 
 namespace {
   constexpr float SAMPLE_RATE = 48000.0f;
@@ -96,11 +97,14 @@ namespace {
 
     LfoFixture() {
       this->lfo.prepare(SAMPLE_RATE);
-      this->setParameters(0.0f, 1.0f, 0.0f, 7.0f);
+      this->setParameters(0.0f, 1.0f);
     }
 
-    void setParameters(float wave, float rate, float sync, float division) {
-      this->parameters = { { wave, wave }, { rate, rate }, { sync, sync }, { division, division } };
+    void setParameters(float wave, float waveRate, bool synced = false) {
+      const float rate = synced ? waveRate : lfoRate(waveRate);
+      const float sync = synced ? 1.0f : 0.0f;
+
+      this->parameters = { { wave, wave }, { rate, rate }, { sync, sync }, {}, {} };
     }
 
     float advance(uint32_t frames) {
@@ -498,7 +502,7 @@ TEST_CASE("Формы волны LFO (D-050)") {
   }
 
   SUBCASE("Треугольник") {
-    fixture.setParameters(1.0f, 1.0f, 0.0f, 7.0f);
+    fixture.setParameters(1.0f, 1.0f);
 
     CHECK(fixture.advance(0) == 0.0f);
     CHECK(fixture.advance(quarter / 2) == doctest::Approx(0.5f));
@@ -509,7 +513,7 @@ TEST_CASE("Формы волны LFO (D-050)") {
   }
 
   SUBCASE("Пила") {
-    fixture.setParameters(2.0f, 1.0f, 0.0f, 7.0f);
+    fixture.setParameters(2.0f, 1.0f);
 
     CHECK(fixture.advance(0) == -1.0f);
     CHECK(fixture.advance(quarter) == doctest::Approx(-0.5f));
@@ -518,7 +522,7 @@ TEST_CASE("Формы волны LFO (D-050)") {
   }
 
   SUBCASE("Меандр") {
-    fixture.setParameters(3.0f, 1.0f, 0.0f, 7.0f);
+    fixture.setParameters(3.0f, 1.0f);
 
     CHECK(fixture.advance(0) == 1.0f);
     CHECK(fixture.advance(quarter) == 1.0f);
@@ -530,60 +534,21 @@ TEST_CASE("Формы волны LFO (D-050)") {
 TEST_CASE("Rate задаёт частоту LFO, а без Sync темп не влияет") {
   LfoFixture fixture;
 
-  fixture.setParameters(2.0f, 10.0f, 0.0f, 7.0f);
+  fixture.setParameters(2.0f, 10.0f);
   fixture.tempo = 60.0f;
 
   CHECK(std::abs(fixture.countCycles((uint32_t)SAMPLE_RATE) - 10) <= 1);
 }
 
-TEST_CASE("Sync: скорость задают Division и темп, Rate не влияет (D-050)") {
+TEST_CASE("Rate в BPM следует за сменой темпа без сброса фазы (D-150)") {
   LfoFixture fixture;
-  float division = 0.0f;
-  int cycles = 0;
+  const auto& scale = *findByKey(LFO_DESCRIPTOR.parameters, "rate")->timeScale;
 
-  // За 8 секунд при 120 BPM проходит 16 четвертей
-  SUBCASE("1/4") {
-    division = 7.0f;
-    cycles = 16;
-  }
-
-  SUBCASE("1/1") {
-    division = 1.0f;
-    cycles = 4;
-  }
-
-  SUBCASE("1/1 с точкой") {
-    division = 0.0f;
-    cycles = 3;
-  }
-
-  SUBCASE("1/16") {
-    division = 13.0f;
-    cycles = 64;
-  }
-
-  SUBCASE("Триоль 1/8") {
-    division = 12.0f;
-    cycles = 48;
-  }
-
-  SUBCASE("Триоль 1/32") {
-    division = 17.0f;
-    cycles = 192;
-  }
-
-  fixture.setParameters(2.0f, 50.0f, 1.0f, division);
-
-  CHECK(std::abs(fixture.countCycles((uint32_t)(SAMPLE_RATE * 8.0f)) - cycles) <= 1);
-}
-
-TEST_CASE("Sync следует за темпом") {
-  LfoFixture fixture;
-
-  fixture.setParameters(2.0f, 1.0f, 1.0f, 7.0f);
+  fixture.setParameters(2.0f, parseTime(scale, "1/4", true).value(), true);
+  fixture.tempo = 0.0f;
+  CHECK(fixture.advance(6000) == doctest::Approx(-0.5f));
   fixture.tempo = 240.0f;
-
-  CHECK(std::abs(fixture.countCycles((uint32_t)(SAMPLE_RATE * 8.0f)) - 32) <= 1);
+  CHECK(fixture.advance(6000) == doctest::Approx(0.5f));
 }
 
 TEST_CASE("Сброс возвращает LFO к началу волны, нулевой шаг фазу не двигает") {
@@ -603,7 +568,7 @@ TEST_CASE("Частота LFO не зависит от частоты дискр
   LfoFixture fixture;
 
   fixture.lfo.prepare(SAMPLE_RATE * 2.0f);
-  fixture.setParameters(2.0f, 10.0f, 0.0f, 7.0f);
+  fixture.setParameters(2.0f, 10.0f);
 
   CHECK(std::abs(fixture.countCycles((uint32_t)(SAMPLE_RATE * 2.0f)) - 10) <= 1);
 }
@@ -611,7 +576,7 @@ TEST_CASE("Частота LFO не зависит от частоты дискр
 TEST_CASE("Самая низкая частота LFO не теряет фазу") {
   LfoFixture fixture;
 
-  fixture.setParameters(2.0f, 0.01f, 0.0f, 7.0f);
+  fixture.setParameters(2.0f, 0.01f);
 
   float value = 0.0f;
 
@@ -632,4 +597,32 @@ TEST_CASE("Описания ENV и LFO задают вид модулятора 
   CHECK(LFO_DESCRIPTOR.modOutputs[0].polarity == MOD_POLARITY::BIPOLAR);
   CHECK(GENERATOR_DESCRIPTOR.modOutputs[0].key == "velocity");
   CHECK(GENERATOR_DESCRIPTOR.modOutputs[0].polarity == MOD_POLARITY::UNIPOLAR);
+}
+
+TEST_CASE("Rate растёт от длинного периода к короткому, без нулевой ступени (D-150)") {
+  const auto& rate = *findByKey(LFO_DESCRIPTOR.parameters, "rate")->timeScale;
+  const auto& delay = *findByKey(LFO_DESCRIPTOR.parameters, "delay")->timeScale;
+
+  CHECK(countTimeSteps(rate) == 39);
+  CHECK(countTimeSteps(delay) == 40);
+  CHECK(formatTime(rate, 0.0f, true) == "32 bars D");
+  CHECK(formatTime(rate, 1.0f, true) == "1/128T");
+  CHECK_FALSE(parseTime(rate, "0", true));
+  CHECK_FALSE(parseTime(rate, "2 ms", false));
+  CHECK(parseTime(rate, "2 Hz", false) == lfoRate(2.0f));
+  CHECK(formatTime(rate, 0.0f, false) == "0.01 Hz");
+  CHECK(formatTime(rate, 1.0f, false) == "50.00 Hz");
+  CHECK(convertTimeMode(rate, 1.0f, false, 120.0f) == 1.0f);
+  CHECK(convertTimeMode(rate, 0.0f, false, 60.0f) == 0.0f);
+  CHECK(convertTimeMode(delay, 1.0f, false, 120.0f) == 1.0f);
+  CHECK(toSeconds(delay, 1.0f, false, 120.0f) == doctest::Approx(30.0f));
+
+  for (size_t step = 0; step < 39; step++) {
+    const float position = getTimeStepPosition(rate, step);
+    const float period = toSeconds(rate, position, true, 120.0f);
+
+    CHECK(period == toSeconds(delay, getTimeStepPosition(delay, 39 - step), true, 120.0f));
+    CHECK(parseTime(rate, formatTime(rate, position, true), true) == position);
+    CHECK(findTimePosition(rate, period, true, 120.0f) == position);
+  }
 }

@@ -15,6 +15,7 @@ struct TimeScale {
   float minSeconds;
   float maxSeconds;
   bool isZeroAtMinimum = false; // Крайнее левое положение — ровно 0 секунд, а ступень «0» тоже 0 (Hold, D-143)
+  bool isFrequency = false; // Rate растёт слева направо, период убывает (D-150)
   bool hasZeroStep = false; // Перед долями такта есть ступень «0» (D-142)
 };
 

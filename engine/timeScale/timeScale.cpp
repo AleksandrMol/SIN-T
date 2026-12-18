@@ -114,6 +114,12 @@ namespace {
     return scale.isZeroAtMinimum ? 0.0f : scale.minSeconds;
   }
 
+  size_t noteIndex(const TimeScale& scale, size_t step) {
+    const size_t index = std::min(step, NOTE_STEP_COUNT - 1);
+
+    return scale.isFrequency ? NOTE_STEP_COUNT - 1 - index : index;
+  }
+
   float getStepSeconds(const TimeScale& scale, size_t step, float tempo) {
     if (scale.hasZeroStep) {
       if (step == 0) {
@@ -123,7 +129,7 @@ namespace {
       step--;
     }
 
-    return STEP_QUARTERS[std::min(step, NOTE_STEP_COUNT - 1)] * SECONDS_PER_MINUTE / (tempo > 0.0f ? tempo : DEFAULT_TEMPO);
+    return STEP_QUARTERS[noteIndex(scale, step)] * SECONDS_PER_MINUTE / (tempo > 0.0f ? tempo : DEFAULT_TEMPO);
   }
 
   std::string formatStep(const TimeScale& scale, size_t step) {
@@ -135,7 +141,7 @@ namespace {
       step--;
     }
 
-    return formatNoteStep(NOTE_STEPS[std::min(step, NOTE_STEP_COUNT - 1)]);
+    return formatNoteStep(NOTE_STEPS[noteIndex(scale, step)]);
   }
 
   bool isSameText(std::string_view first, std::string_view second) {
@@ -174,6 +180,10 @@ float toSeconds(const TimeScale& scale, float position, bool isSynced, float tem
     return getStepSeconds(scale, findTimeStep(scale, limited), tempo);
   }
 
+  if (scale.isFrequency) {
+    return scale.maxSeconds / std::pow(scale.maxSeconds / scale.minSeconds, limited);
+  }
+
   if (scale.isZeroAtMinimum && limited <= 0.0f) {
     return 0.0f;
   }
@@ -186,6 +196,10 @@ float toSeconds(const TimeScale& scale, float position, bool isSynced, float tem
 
 float fromSeconds(const TimeScale& scale, float seconds) {
   const float limited = std::clamp(seconds, scale.minSeconds, scale.maxSeconds);
+
+  if (scale.isFrequency) {
+    return std::log(scale.maxSeconds / limited) / std::log(scale.maxSeconds / scale.minSeconds);
+  }
 
   // Обратно к toSeconds, тот же расчёт, что в toNormalized
   return std::log(limited / scale.minSeconds) / std::log(scale.maxSeconds / scale.minSeconds);
@@ -206,7 +220,9 @@ float findTimePosition(const TimeScale& scale, float seconds, bool isSynced, flo
   double nearestDistance = INFINITY;
 
   for (size_t step = 0; step < countTimeSteps(scale); step++) {
-    const double stepSeconds = std::max((double)getStepSeconds(scale, step, tempo), (double)scale.minSeconds);
+    const double duration = getStepSeconds(scale, step, tempo);
+    // В BPM период может быть короче 1/50 с. Ограничение в Гц действует только вне BPM.
+    const double stepSeconds = scale.isFrequency ? duration : std::max(duration, (double)scale.minSeconds);
     const double distance = std::fabs(std::log((double)seconds / stepSeconds));
 
     if (distance < nearestDistance) {
@@ -235,6 +251,13 @@ std::string formatTime(const TimeScale& scale, float position, bool isSynced, bo
   }
 
   const float seconds = toSeconds(scale, position, false, DEFAULT_TEMPO);
+
+  if (scale.isFrequency) {
+    char text[32];
+    const auto written = std::to_chars(text, text + sizeof(text), 1.0f / seconds, std::chars_format::fixed, 2);
+
+    return std::string(text, written.ptr) + (isShort ? "Hz" : " Hz");
+  }
 
   // Граница по округлённому числу: 999,7 мс показываются как «1.00 s», а не «1000 ms»
   const bool isMilliseconds = seconds < 0.9995f;
@@ -271,6 +294,14 @@ std::optional<float> parseTime(const TimeScale& scale, std::string_view text, bo
 
   if (parsed.ec != std::errc() || !std::isfinite(number)) {
     return std::nullopt;
+  }
+
+  if (scale.isFrequency) {
+    if (!unit.empty() && !isSameText(unit, "Hz")) {
+      return std::nullopt;
+    }
+
+    return number > 0.0f ? fromSeconds(scale, 1.0f / number) : 0.0f;
   }
 
   float seconds = number;
