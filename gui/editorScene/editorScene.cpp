@@ -15,6 +15,7 @@
 #include "../filterScreen/filterScreen.h"
 #include "../graphLayout/graphLayout.h"
 #include "../knob/knob.h"
+#include "../lfoScreen/lfoScreen.h"
 #include "../valueField/valueField.h"
 #include "../waveScreen/waveScreen.h"
 #include "../wireLayer/wireLayer.h"
@@ -129,6 +130,7 @@ void EditorScene::rebuild(std::optional<ModuleId> graph) {
   this->screens.clear();
   this->filterScreens.clear();
   this->envScreens.clear();
+  this->lfoScreens.clear();
   this->toggles.clear();
   this->routes.clear();
   this->blocks.clear();
@@ -164,6 +166,27 @@ void EditorScene::refresh(const std::set<ModuleId>& heldModules) {
 
   for (const EnvScreenView& view : this->envScreens) {
     this->refreshEnvScreen(view);
+  }
+
+  for (const LfoScreenView& view : this->lfoScreens) {
+    const auto& module = *model.findModule(view.module);
+    const auto& values = module.parameters;
+    const int mode = (int)values.at("mode");
+
+    view.screen->refresh(module);
+    view.body->SetClass("random", values.at("type") > 0);
+    view.body->SetClass("free", mode == 0);
+    view.body->SetClass("env", mode == 2);
+
+    for (int i = 0; i < view.modes->GetNumChildren(); i++) {
+      view.modes->GetChild(i)->SetClass("is-on", i == mode);
+    }
+
+    const char* polarity = values.at("polarity") > 0 ? "Unipolar" : "Bipolar";
+
+    if (view.polarity->GetInnerRML() != polarity) {
+      view.polarity->SetInnerRML(polarity);
+    }
   }
 
   for (const ToggleView& view : this->toggles) {
@@ -388,6 +411,11 @@ void EditorScene::buildBlock(const ModuleInstance& module, ModulePosition positi
 
   addElement(header, "div", "block-title", isOutput ? descriptor.name : makeModuleLabel(model, module));
 
+  if (!module.isStub() && descriptor.type == "lfo") {
+    std::set<std::string> placed;
+    this->buildStepSelect(header, module, "type", placed);
+  }
+
   if (!isOutput) {
     if (!module.isStub()) {
       Rml::Element* power = addElement(header, "div", "block-button");
@@ -413,6 +441,8 @@ void EditorScene::buildBlock(const ModuleInstance& module, ModulePosition positi
     this->buildFilterFace(body, module);
   } else if (descriptor.type == ENV_DESCRIPTOR.type) {
     this->buildEnvFace(body, module);
+  } else if (descriptor.type == "lfo") {
+    this->buildLfoFace(body, module);
   } else {
     for (const ParameterDescriptor& parameter : descriptor.parameters) {
       this->buildKnob(body, module, parameter);
@@ -698,6 +728,64 @@ void EditorScene::buildEnvFace(Rml::Element* body, const ModuleInstance& module)
   }
 
   this->buildRemainingKnobs(body, module, placed);
+}
+
+/**
+ * Панель LFO (D-154). Все элементы создаются один раз. Подменяем только вторую
+ * ручку в ряду, остальные места сохраняются даже при скрытых параметрах.
+ */
+void EditorScene::buildLfoFace(Rml::Element* body, const ModuleInstance& module) {
+  body->SetClass("module-face", true);
+  body->SetClass("lfo-face", true);
+
+  const auto parameter = [&](const char* key) -> const ParameterDescriptor& {
+    return *findByKey(module.descriptor->parameters, key);
+  };
+  const auto toggle = [&](Rml::Element* parent, const char* key, const char* label) {
+    auto* button = addElement(parent, "div", std::string("lfo-button lfo-") + key, label);
+
+    button->SetAttribute("data-action", "step-parameter");
+    button->SetAttribute("data-module", (int)module.id);
+    button->SetAttribute("data-key", key);
+    button->SetAttribute("data-step", 1);
+    this->toggles.push_back({ button, module.id, &parameter(key) });
+    return button;
+  };
+
+  auto* tools = addElement(body, "div", "lfo-tools");
+  std::set<std::string> placed;
+  this->buildStepSelect(tools, module, "wave", placed);
+  this->buildField(tools, module, parameter("gridX"), "", "X", "field lfo-grid");
+  this->buildField(tools, module, parameter("gridY"), "", "Y", "field lfo-grid");
+  toggle(tools, "snap", "Snap");
+
+  auto* display = addElement(body, "div", "face-screen");
+  auto* screen = dynamic_cast<LfoScreen*>(addElement(display, "lfo-screen", "lfo-screen"));
+  screen->SetAttribute("data-module", (int)module.id);
+
+  auto* options = addElement(body, "div", "lfo-options");
+  auto* modes = addElement(options, "div", "lfo-modes");
+
+  for (const auto& name : parameter("mode").choices) {
+    const int value = modes->GetNumChildren();
+    auto* button = addElement(modes, "div", "lfo-button", name);
+
+    button->SetAttribute("data-action", "choose-parameter");
+    button->SetAttribute("data-module", (int)module.id);
+    button->SetAttribute("data-key", "mode");
+    button->SetAttribute("data-value", value);
+  }
+
+  toggle(options, "sync", "BPM");
+  auto* polarity = toggle(options, "polarity", "Bipolar");
+  this->lfoScreens.push_back({ screen, module.id, body, modes, polarity });
+
+  auto* knobs = addElement(body, "div", "knob-row");
+
+  for (const char* key : { "rate", "phase", "smooth", "delay", "fadeIn" }) {
+    this->buildKnob(knobs, module, parameter(key));
+    this->knobs.back().cell->SetClass(std::string("lfo-") + key, true);
+  }
 }
 
 /**

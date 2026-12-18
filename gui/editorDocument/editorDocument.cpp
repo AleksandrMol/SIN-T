@@ -6,7 +6,7 @@ const char* const EDITOR_DOCUMENT = R"RML(
 <head>
 <title>SIN-T</title>
 <style>
-  body, div, wire-layer, knob, value-field, wave-screen, filter-screen, env-screen { display: block; }
+  body, div, wire-layer, knob, value-field, wave-screen, filter-screen, env-screen, lfo-screen { display: block; }
   input { display: inline-block; }
 
   /*
@@ -267,6 +267,29 @@ R"RML(
   /*
     ENV (D-144, D-148): над экраном слева переключатель BPM/MS из двух половин (справа порт выхода), горит выбранная. Экран тянут мышью за узлы и ручки изгиба
   */
+  .block-header .step-select { flex: 0 0 114rem; margin-right: 6rem; }
+  .lfo-tools, .lfo-options, .lfo-modes { display: flex; flex-direction: row; align-items: center; height: 20rem; }
+  .lfo-tools { margin-bottom: 4rem; }
+  .lfo-tools .step-select { margin-right: 5rem; }
+  .lfo-tools .lfo-grid { flex: 0 0 37rem; height: 20rem; decorator: plate(display 2rem none); }
+  .lfo-screen { height: 116rem; }
+  .lfo-options { margin-top: 4rem; justify-content: space-between; }
+  .lfo-button {
+    height: 20rem; line-height: 20rem; font-size: 10rem; font-weight: 600; text-align: center;
+    color: #a4afbe; decorator: plate(button 2rem none); cursor: pointer; white-space: nowrap;
+  }
+  .lfo-button:hover { decorator: plate(button-hover 2rem none); color: #e2e6ec; }
+  .lfo-button.is-on, .lfo-button:active { decorator: plate(button-active 2rem none); color: #9fc4f5; }
+  .lfo-modes .lfo-button { width: 40rem; }
+  .lfo-modes .lfo-button:nth-child(2) { width: 48rem; }
+  .lfo-snap, .lfo-sync { width: 38rem; }
+  .lfo-polarity { width: 56rem; }
+  .lfo-face .knob-cell { width: 59rem; }
+  .lfo-face .lfo-smooth, .lfo-face.random .lfo-phase { display: none; }
+  .lfo-face.random .lfo-smooth { display: block; }
+  .lfo-face.random .lfo-tools, .lfo-face.free .lfo-delay, .lfo-face.free .lfo-fadeIn,
+  .lfo-face.random.env .lfo-rate, .lfo-face.random.env .lfo-smooth { visibility: hidden; }
+
   .env-options { display: flex; flex-direction: row; justify-content: flex-start; height: 20rem; margin-bottom: 4rem; }
   .sync-switch {
     display: flex; flex-direction: row; height: 20rem; padding: 0 3rem; box-sizing: border-box;

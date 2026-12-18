@@ -138,6 +138,7 @@ if(SINT_BUILD_GUI)
     gui/editorView/editorView.cpp
     gui/elementTools/elementTools.cpp
     gui/envScreen/envScreen.cpp
+    gui/lfoScreen/lfoScreen.cpp
     gui/graphLayout/graphLayout.cpp
     gui/keyboardLayout/keyboardLayout.cpp
     gui/filterScreen/filterScreen.cpp
@@ -285,6 +286,7 @@ if(SINT_BUILD_TESTS)
       tests/gui/main.cpp
       tests/gui/editor.test.cpp
       tests/gui/envFace.test.cpp
+      tests/gui/lfoFace.test.cpp
       tests/gui/filterFace.test.cpp
       tests/gui/gridDecorator.test.cpp
       tests/gui/keyboardLayout.test.cpp

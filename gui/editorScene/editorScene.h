@@ -13,6 +13,7 @@
 #include "../editorBackend/editorBackend.h"
 
 class EnvScreen;
+class LfoScreen;
 class FilterScreen;
 class ParameterControl;
 class WaveScreen;
@@ -58,6 +59,14 @@ struct FilterScreenView {
 struct EnvScreenView {
   EnvScreen* screen;
   ModuleId module;
+};
+
+struct LfoScreenView {
+  LfoScreen* screen;
+  ModuleId module;
+  Rml::Element* body;
+  Rml::Element* modes;
+  Rml::Element* polarity;
 };
 
 /**
@@ -161,6 +170,7 @@ class EditorScene final {
     std::vector<ScreenView> screens;
     std::vector<FilterScreenView> filterScreens;
     std::vector<EnvScreenView> envScreens;
+    std::vector<LfoScreenView> lfoScreens;
     std::vector<ToggleView> toggles;
     std::vector<RouteView> routes;
     std::map<ModuleId, Rml::Element*> blocks;
@@ -186,6 +196,7 @@ class EditorScene final {
     Rml::Element* buildStepSelect(Rml::Element* parent, const ModuleInstance& module, const std::string& key, std::set<std::string>& placed);
     void buildOscillatorFace(Rml::Element* body, const ModuleInstance& module);
     void buildFilterFace(Rml::Element* body, const ModuleInstance& module);
+    void buildLfoFace(Rml::Element* body, const ModuleInstance& module);
     void buildEnvFace(Rml::Element* body, const ModuleInstance& module);
     void buildRemainingKnobs(Rml::Element* body, const ModuleInstance& module, const std::set<std::string>& placed);
     void buildPorts(Rml::Element* block, const ModuleInstance& module);

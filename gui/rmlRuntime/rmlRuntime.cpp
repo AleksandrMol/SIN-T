@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "../envScreen/envScreen.h"
+#include "../lfoScreen/lfoScreen.h"
 #include "../filterScreen/filterScreen.h"
 #include "../gridDecorator/gridDecorator.h"
 #include "../knob/knob.h"
@@ -23,6 +24,7 @@ namespace {
     Rml::ElementInstancerGeneric<ValueField> fieldInstancer;
     Rml::ElementInstancerGeneric<WaveScreen> waveScreenInstancer;
     Rml::ElementInstancerGeneric<FilterScreen> filterScreenInstancer;
+    Rml::ElementInstancerGeneric<LfoScreen> lfoScreenInstancer;
     Rml::ElementInstancerGeneric<EnvScreen> envScreenInstancer;
     Rml::ElementInstancerGeneric<WireLayer> wireInstancer;
     // Разборщики свойств появляются только в Rml::Initialise, поэтому декоратор создаётся после неё
@@ -48,6 +50,7 @@ void acquireRmlRuntime() {
   Rml::Factory::RegisterElementInstancer("value-field", &runtime.fieldInstancer);
   Rml::Factory::RegisterElementInstancer("wave-screen", &runtime.waveScreenInstancer);
   Rml::Factory::RegisterElementInstancer("filter-screen", &runtime.filterScreenInstancer);
+  Rml::Factory::RegisterElementInstancer("lfo-screen", &runtime.lfoScreenInstancer);
   Rml::Factory::RegisterElementInstancer("env-screen", &runtime.envScreenInstancer);
   Rml::Factory::RegisterElementInstancer("wire-layer", &runtime.wireInstancer);
   runtime.plateInstancer = std::make_unique<PlateDecoratorInstancer>();

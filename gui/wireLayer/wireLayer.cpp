@@ -178,6 +178,10 @@ std::optional<size_t> WireLayer::findWire(Rml::Vector2f point, float tolerance) 
 
   for (size_t index = 0; index < this->wires.size(); index++) {
     const Wire& wire = this->wires[index];
+    if (!wire.to->IsVisible(true)) {
+      continue;
+    }
+
     const float distance = measureDistance(makeCurve(findCenter(wire.from), findEnd(wire.to)), { point.x, point.y });
 
     if (distance <= tolerance && distance < nearestDistance) {
@@ -229,6 +233,10 @@ std::vector<WireLayer::WireShape> WireLayer::collectShapes() const {
 
   // Толщина и стрелка в единицах того, откуда провод выходит: на холсте они растут с масштабом (D-120)
   for (const Wire& wire : this->wires) {
+    if (!wire.to->IsVisible(true)) {
+      continue;
+    }
+
     shapes.push_back({ findCenter(wire.from), findEnd(wire.to), wire.kind, wire.isSelected, getUnitScale(wire.from) });
   }
 

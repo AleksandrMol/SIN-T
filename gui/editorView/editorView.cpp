@@ -12,6 +12,15 @@
 #include "../wireLayer/wireLayer.h"
 
 namespace {
+  // Custom доступен только после первой правки узлов Classic.
+  float controlMaximum(const ModuleInstance& module, const ParameterDescriptor& parameter) {
+    if (module.descriptor->type == "lfo" && parameter.key == "wave" && module.lfoShape.empty()) {
+      return (float)LFO_WAVE::FLAT;
+    }
+
+    return parameter.maxValue;
+  }
+
   constexpr float KNOB_DRAG_RANGE = 220.0f; // Столько точек мышью проходит вся шкала
   constexpr float FINE_FACTOR = 0.1f;
   constexpr int LEFT_BUTTON = 0;
@@ -444,6 +453,8 @@ void EditorView::runAction(const std::string& action, Rml::Element* element) {
     }
   } else if (action == "remove") {
     this->report(this->backend.apply(RemoveModule{ module }));
+  } else if (action == "choose-parameter") {
+    this->setParameterOnce(module, readText(element, "data-key"), element->GetAttribute<int>("data-value", 0));
   } else if (action == "step-parameter") {
     this->stepParameter(module, readText(element, "data-key"), element->GetAttribute<int>("data-step", 0));
   } else if (action == "open") {
@@ -942,7 +953,12 @@ void EditorView::removeSelectedWire() {
 // ///////////////
 
 void EditorView::setKnobValue(const KnobView& view, float position) {
-  this->report(this->backend.apply(SetParameter{ view.module, view.parameter->key, toReal(*view.parameter, position) }));
+  const auto* module = this->backend.getModel().findModule(view.module);
+
+  if (module) {
+    const float real = std::min(toReal(*view.parameter, position), controlMaximum(*module, *view.parameter));
+    this->report(this->backend.apply(SetParameter{ view.module, view.parameter->key, real }));
+  }
 }
 
 /**
@@ -997,7 +1013,7 @@ void EditorView::stepParameter(ModuleId module, const std::string& parameter, in
 
   const ParameterDescriptor& descriptor = *found;
   const float real = instance->parameters.at(parameter);
-  const int count = (int)std::lround(descriptor.maxValue - descriptor.minValue) + 1;
+  const int count = (int)std::lround(controlMaximum(*instance, descriptor) - descriptor.minValue) + 1;
   const int index = (int)std::lround(real - descriptor.minValue);
   const int next = ((index + step) % count + count) % count;
 

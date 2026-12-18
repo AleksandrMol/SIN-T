@@ -85,6 +85,11 @@ float getBlockHeight(const ModuleInstance& module) {
     return FRAME_HEIGHT + ENV_BODY_HEIGHT;
   }
 
+  if (descriptor.type == "lfo") {
+    // Отступы, строка формы, экран, режимы, ряд ручек (D-154)
+    return FRAME_HEIGHT + 8 + 24 + 122 + 24 + 76;
+  }
+
   const uint32_t rows = ((uint32_t)descriptor.parameters.size() + KNOBS_PER_ROW - 1) / KNOBS_PER_ROW;
   const float body = BODY_PADDING + (float)rows * KNOB_ROW_HEIGHT;
 
