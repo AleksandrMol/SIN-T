@@ -761,6 +761,7 @@ void EditorScene::buildLfoFace(Rml::Element* body, const ModuleInstance& module)
 
   auto* display = addElement(body, "div", "face-screen");
   auto* screen = dynamic_cast<LfoScreen*>(addElement(display, "lfo-screen", "lfo-screen"));
+  screen->SetAttribute("data-drag", "lfo");
   screen->SetAttribute("data-module", (int)module.id);
 
   auto* options = addElement(body, "div", "lfo-options");

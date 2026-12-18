@@ -11,11 +11,16 @@ class LfoScreen : public MeshElement {
     using MeshElement::MeshElement;
 
     void refresh(const ModuleInstance& module);
+    LfoShape doubleClick(Rml::Vector2f mouse);
+    const LfoShape& getShape() const;
+    LfoShape moveHandle(const LfoShape& original, Rml::Vector2f press, Rml::Vector2f mouse);
 
   protected:
     void build(MeshBuilder& builder, Rml::Vector2f size, float scale) override;
 
   private:
+    bool snap = false;
+    LfoNode position(Rml::Vector2f mouse);
     LfoShape shape;
     int columns = 0;
     int rows = 0;

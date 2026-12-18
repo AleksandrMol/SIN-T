@@ -272,7 +272,7 @@ R"RML(
   .lfo-tools { margin-bottom: 4rem; }
   .lfo-tools .step-select { margin-right: 5rem; }
   .lfo-tools .lfo-grid { flex: 0 0 37rem; height: 20rem; decorator: plate(display 2rem none); }
-  .lfo-screen { height: 116rem; }
+  .lfo-screen { height: 116rem; drag: drag; }
   .lfo-options { margin-top: 4rem; justify-content: space-between; }
   .lfo-button {
     height: 20rem; line-height: 20rem; font-size: 10rem; font-weight: 600; text-align: center;

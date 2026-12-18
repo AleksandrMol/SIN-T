@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "../../engine/preset/preset.h"
+#include "../lfoScreen/lfoScreen.h"
 
 #include "../elementTools/elementTools.h"
 #include "../graphLayout/graphLayout.h"
@@ -406,6 +407,14 @@ void EditorView::handleDoubleClick(Rml::Event& event) {
 
   Rml::Element* target = event.GetTargetElement();
 
+  if (auto* screen = dynamic_cast<LfoScreen*>(target)) {
+    if (event.GetParameter("button", 0) == 0) {
+      this->applyLfoShape(screen, screen->doubleClick(this->readMouse(event)));
+    }
+
+    return;
+  }
+
   // Ручка изгиба на экране ENV возвращает прямую (D-144)
   if (const EnvScreenView* env = this->scene.findEnvScreen(target)) {
     const ModuleInstance* module = this->backend.getModel().findModule(env->module);
@@ -519,6 +528,14 @@ void EditorView::handleDragStart(Rml::Event& event) {
       this->drag.value = view->knob->getValue();
       this->backend.beginGesture(view->module, view->parameter->key);
     }
+  } else if (kind == "lfo") {
+    this->drag.lfoOriginal = static_cast<LfoScreen*>(element)->getShape();
+
+    if (!this->drag.lfoOriginal.empty()) {
+      this->drag.action.emplace(this->backend);
+      this->drag.kind = DRAG_KIND::LFO;
+      this->handleDrag(event);
+    }
   } else if (kind == "env") {
     this->startEnvDrag(element);
 
@@ -600,6 +617,12 @@ void EditorView::handleDrag(Rml::Event& event) {
       this->setDepthFromMouse(mouse.x);
       break;
 
+    case DRAG_KIND::LFO: {
+      auto* screen = static_cast<LfoScreen*>(this->drag.element);
+      this->applyLfoShape(screen, screen->moveHandle(this->drag.lfoOriginal, this->pressPoint, mouse));
+      break;
+    }
+
     case DRAG_KIND::ENV:
       if (!this->drag.envHandle) {
         const Rml::Vector2f moved = mouse - this->pressPoint;
@@ -670,6 +693,7 @@ void EditorView::endDrag(bool isCommit) {
       break;
 
     case DRAG_KIND::DEPTH:
+    case DRAG_KIND::LFO:
     case DRAG_KIND::NONE:
       break;
   }
@@ -1533,4 +1557,10 @@ void EditorView::report(const CommandResult& result) {
 void EditorView::showMessage(const std::string& text) {
   this->overlays.showMessage(text);
   this->isViewChanged = true;
+}
+
+void EditorView::applyLfoShape(LfoScreen* screen, LfoShape shape) {
+  if (!shape.empty() && shape != screen->getShape()) {
+    this->report(this->backend.apply(SetLfoShape{ readModule(screen), std::move(shape) }));
+  }
 }

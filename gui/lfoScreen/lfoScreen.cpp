@@ -5,10 +5,166 @@
 #include <cmath>
 
 #include "../colorTools/colorTools.h"
+#include "../elementTools/elementTools.h"
 #include "../meshBuilder/meshBuilder.h"
+
+namespace {
+  constexpr float MARGIN = 6;
+
+  /** Размеры области в rem, одинаковые для попадания мышью и отрисовки. */
+  Rml::Vector2f extent(LfoScreen* screen) {
+    return screen->GetBox().GetSize(Rml::BoxArea::Border) / getUnitScale(screen) - Rml::Vector2f(2 * MARGIN);
+  }
+
+  Rml::Vector2f local(LfoScreen* screen, Rml::Vector2f mouse) {
+    return (mouse - screen->GetAbsoluteOffset(Rml::BoxArea::Border)) / getUnitScale(screen) - Rml::Vector2f(MARGIN);
+  }
+
+  bool bendable(const LfoNode& a, const LfoNode& b) {
+    return a.x < b.x && a.y != b.y;
+  }
+
+  Rml::Vector2f marker(const LfoShape& shape, size_t i) {
+    const float x = (shape[i].x + shape[i + 1].x) / 2;
+    return { x, (float)sampleLfoShape(shape, x) };
+  }
+
+  enum class HIT { EMPTY, NODE, MARKER, LINE };
+
+  struct Handle {
+    HIT kind = HIT::EMPTY;
+    size_t index = 0;
+  };
+
+  /** Узлы имеют приоритет перед маркерами. На густой сетке берём ближайший. */
+  Handle pick(const LfoShape& shape, Rml::Vector2f p, Rml::Vector2f size) {
+    Handle result;
+    float best = 36;
+    const auto test = [&](float x, float y, Handle handle) {
+      const float dx = p.x - x * size.x;
+      const float dy = p.y - (1 - y) * size.y;
+      const float distance = dx * dx + dy * dy;
+
+      if (distance < best) {
+        best = distance;
+        result = handle;
+      }
+    };
+
+    if (shape.empty()) {
+      return {};
+    }
+
+    // При совпадении с краем внутренний узел можно удалить или оттащить обратно.
+    for (size_t i = 1; i + 1 < shape.size(); i++) {
+      test(shape[i].x, shape[i].y, { HIT::NODE, i });
+    }
+
+    test(shape.front().x, shape.front().y, { HIT::NODE, 0 });
+    test(shape.back().x, shape.back().y, { HIT::NODE, shape.size() - 1 });
+
+    if (result.kind == HIT::NODE) {
+      return result;
+    }
+
+    Handle line;
+
+    for (size_t i = 0; i + 1 < shape.size(); i++) {
+      const auto& a = shape[i];
+      const auto& b = shape[i + 1];
+
+      if (!bendable(a, b)) {
+        continue;
+      }
+
+      const auto mid = marker(shape, i);
+      test(mid.x, mid.y, { HIT::MARKER, i });
+
+      if (p.x >= a.x * size.x && p.x < b.x * size.x) {
+        const double y = sampleLfoShape(shape, p.x / size.x);
+
+        if (std::abs(p.y - (1 - y) * size.y) < 6) {
+          line = { HIT::LINE, i };
+        }
+      }
+    }
+
+    return result.kind == HIT::EMPTY ? line : result;
+  }
+}
+
+LfoNode LfoScreen::position(Rml::Vector2f mouse) {
+  const auto p = local(this, mouse);
+  const auto size = extent(this);
+  const auto coordinate = [&](float value, int steps) {
+    value = std::clamp(value, 0.0f, 1.0f);
+    return this->snap ? std::round(value * steps) / steps : value;
+  };
+
+  return { coordinate(p.x / size.x, this->columns), coordinate(1 - p.y / size.y, this->rows) };
+}
+
+LfoShape LfoScreen::doubleClick(Rml::Vector2f mouse) {
+  if (this->shape.empty()) {
+    return {};
+  }
+
+  auto edited = this->shape;
+  const auto [kind, i] = pick(edited, local(this, mouse), extent(this));
+
+  if (kind == HIT::NODE) {
+    if (i == 0 || i + 1 == edited.size()) {
+      return {};
+    }
+
+    edited.erase(edited.begin() + i);
+  } else if (kind == HIT::MARKER) {
+    edited[i].curve = 0;
+  } else if (edited.size() < MAX_LFO_NODES) {
+    const auto node = this->position(mouse);
+    const auto next = std::upper_bound(edited.begin() + 1, edited.end() - 1, node.x,
+      [](float x, const LfoNode& other) { return x < other.x; });
+    edited.insert(next, node);
+  }
+
+  return edited;
+}
+
+const LfoShape& LfoScreen::getShape() const {
+  return this->shape;
+}
+
+/** Считаем от начала жеста, чтобы не потерять узел на скачке и при выходе за экран. */
+LfoShape LfoScreen::moveHandle(const LfoShape& original, Rml::Vector2f press, Rml::Vector2f mouse) {
+  const auto [kind, i] = pick(original, local(this, press), extent(this));
+
+  if (kind == HIT::EMPTY || this->shape.empty()) {
+    return {};
+  }
+
+  auto edited = original;
+  auto& node = edited[i];
+
+  if (kind == HIT::NODE) {
+    const auto target = this->position(mouse);
+    node.y = target.y;
+
+    if (i > 0 && i + 1 < edited.size()) {
+      node.x = std::clamp(target.x, edited[i - 1].x, edited[i + 1].x);
+    }
+  } else {
+    const float direction = edited[i + 1].y > node.y ? 1 : -1;
+    const float change = direction * (press.y - mouse.y) / getUnitScale(this) / 48;
+    node.curve = std::clamp(node.curve + change, -1.0f, 1.0f);
+  }
+
+  return edited;
+}
+
 
 void LfoScreen::refresh(const ModuleInstance& module) {
   const auto& values = module.parameters;
+  this->snap = values.at("snap") > 0;
   const auto wave = (LFO_WAVE)values.at("wave");
   const auto& classic = wave == LFO_WAVE::CUSTOM && !module.lfoShape.empty() ? module.lfoShape : getLfoTemplate(wave);
   const bool random = values.at("type") > 0;
@@ -39,7 +195,7 @@ void LfoScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
     return;
   }
 
-  const float margin = 6 * scale;
+  const float margin = MARGIN * scale;
   const float width = size.x - 2 * margin;
   const float height = size.y - 2 * margin;
   const auto point = [&](float x, float y) {
@@ -89,6 +245,13 @@ void LfoScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
 
   builder.addLine(points, 5 * scale, withAlpha(ACCENT_COLOR, 70));
   builder.addLine(points, 1.6f * scale, ink);
+
+  for (size_t i = 0; i + 1 < this->shape.size(); i++) {
+    if (bendable(this->shape[i], this->shape[i + 1])) {
+      const auto mid = marker(this->shape, i);
+      builder.addRing({ .center = point(mid.x, mid.y), .innerRadius = 2 * scale, .outerRadius = 3.5f * scale }, single(ink), single(ink));
+    }
+  }
 
   for (const LfoNode& node : this->shape) {
     builder.addRing({ .center = point(node.x, node.y), .outerRadius = 3 * scale }, single(ink), single(ink));

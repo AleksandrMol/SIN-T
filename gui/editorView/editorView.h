@@ -89,6 +89,7 @@ class EditorView final : public Rml::EventListener {
       WIRE,
       DEPTH,
       ENV,
+      LFO,
     };
 
     /**
@@ -120,6 +121,8 @@ class EditorView final : public Rml::EventListener {
       ModTarget knob{}; // Ссылки по ключу, а не номер в списке: номера меняются вместе со схемой
       RouteKey route{};
       WireDrag wire{};
+
+      LfoShape lfoOriginal; // Форма на момент захвата узла или участка
 
       // Экран ENV (D-144): модуль, ручки под мышью при нажатии и та, что взята. Пока ручки несколько, выбор ждёт первого движения
       ModuleId envModule = 0;
@@ -218,6 +221,8 @@ class EditorView final : public Rml::EventListener {
     void promptKnobValue(const KnobView& view);
     void stepParameter(ModuleId module, const std::string& parameter, int step);
     void setDepthFromMouse(float mouseX);
+
+    void applyLfoShape(LfoScreen* screen, LfoShape shape);
 
     /**
      * Ручки экрана ENV (D-144): взять ручку, подвинуть её за мышью, подсветить ручку под мышью

@@ -20,6 +20,24 @@ struct LfoFaceFixture : EditorFixture {
     return element;
   }
 
+  Rml::Vector2f point(float x, float y) const {
+    auto* screen = this->part("lfo-screen");
+    const auto area = this->size(screen) - Rml::Vector2f(12);
+    return this->offset(screen) + Rml::Vector2f(6 + x * area.x, 6 + (1 - y) * area.y);
+  }
+
+  void twice(float x, float y) {
+    this->moveMouse(this->point(x, y));
+    this->press();
+    this->release();
+    this->press();
+    this->release();
+  }
+
+  const LfoShape& shape() const {
+    return this->model().findModule(this->lfo)->lfoShape;
+  }
+
   bool visible(const char* parameter) const {
     return this->cell(this->lfo, parameter)->IsVisible(true);
   }
@@ -111,4 +129,69 @@ TEST_CASE_FIXTURE(LfoFaceFixture, "LFO: скрытая Phase не оставля
   CHECK(findRoute(this->model(), this->lfo, this->lfo, "phase") != nullptr);
   this->apply(SetParameter{ this->lfo, "type", 0 });
   CHECK(wires->buildMesh().vertices.size() == count);
+}
+
+TEST_CASE_FIXTURE(LfoFaceFixture, "LFO: Snap, скачок, отмена всего жеста и повтор") {
+  this->click(this->part(".lfo-snap"));
+  this->twice(0.39f, 0.79f);
+  REQUIRE(this->shape().size() == 3);
+  CHECK(this->shape()[1].x == 0.375f);
+  CHECK(this->shape()[1].y == 0.75f);
+  const auto before = this->shape();
+
+  this->dragTo(this->point(0.375f, 0.75f), this->point(1.1f, 0.45f));
+  CHECK(this->shape()[1].x == 1);
+  CHECK(this->shape()[1].y == 0.5f);
+  const auto after = this->shape();
+  REQUIRE(this->backend->undo());
+  this->frame();
+  CHECK(this->shape() == before);
+  REQUIRE(this->backend->redo());
+  this->frame();
+  CHECK(this->shape() == after);
+  const auto loaded = loadModel(&this->instance->registry, saveModel(this->model()));
+  REQUIRE(loaded);
+  CHECK(loaded->findModule(this->lfo)->lfoShape == after);
+  this->twice(1, 0.5f);
+  CHECK(this->shape().size() == 2);
+}
+
+TEST_CASE_FIXTURE(LfoFaceFixture, "LFO: независимые края, предел узлов и защита Random") {
+  this->twice(0, 0);
+  CHECK(this->shownValue(this->lfo, "wave") == "Saw Up");
+  this->dragTo(this->point(0, 0), this->point(0.25f, 1.2f));
+  REQUIRE(this->shape().size() == 2);
+  CHECK(this->shape().front().x == 0);
+  CHECK(this->shape().front().y == 1);
+  CHECK(this->shape().back().y == 1);
+
+  LfoShape full(MAX_LFO_NODES - 1, { 0, 0 });
+  full.back().x = 1;
+  this->apply(SetLfoShape{ this->lfo, full });
+  this->twice(0.25f, 0.8f);
+  REQUIRE(this->shape().size() == MAX_LFO_NODES);
+  const auto saved = this->shape();
+  this->twice(0.75f, 0.5f);
+  CHECK(this->shape() == saved);
+  this->apply(SetParameter{ this->lfo, "type", 1 });
+  this->twice(0.25f, 0.8f);
+  this->dragTo(this->point(0, 0), this->point(0, 1));
+  CHECK(this->shape() == saved);
+}
+
+TEST_CASE_FIXTURE(LfoFaceFixture, "LFO: изгиб за линию и выпрямление за маркер") {
+  this->dragTo(this->point(0.25f, 0.25f), this->point(0.25f, 0.85f));
+  REQUIRE(this->shape().size() == 2);
+  CHECK(this->shape()[0].curve == 1);
+  this->twice(0.5f, 0.707f);
+  REQUIRE(this->shape().size() == 2);
+  CHECK(this->shape()[0].curve == 0);
+}
+
+TEST_CASE_FIXTURE(LfoFaceFixture, "LFO: внутренний узел можно отделить от совпавшего края") {
+  this->apply(SetLfoShape{ this->lfo, { { 0, 0 }, { 0, 0 }, { 0.4f, 1 }, { 1, 0 } } });
+  this->dragTo(this->point(0, 0), this->point(0.7f, 0.5f));
+  CHECK(this->shape().front().y == 0);
+  CHECK(this->shape()[1].x == 0.4f);
+  CHECK(this->shape()[1].y == doctest::Approx(0.5).epsilon(0.03));
 }
