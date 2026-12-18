@@ -14,6 +14,11 @@ class Random {
      */
     static uint64_t makeSeed(uint32_t moduleId, uint32_t voice);
 
+    /**
+     * Значение по номеру с нуля, без обхода предыдущих чисел (Random LFO).
+     */
+    static float unitAt(uint64_t seed, uint64_t index);
+
     void setSeed(uint64_t seed);
 
     /**

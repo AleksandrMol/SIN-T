@@ -18,6 +18,11 @@ uint64_t Random::makeSeed(uint32_t moduleId, uint32_t voice) {
   return mix(((uint64_t)moduleId << 32) | voice);
 }
 
+float Random::unitAt(uint64_t seed, uint64_t index) {
+  // Старшие 24 бита точно помещаются в мантиссу float, результат строго меньше 1.
+  return (float)(mix(seed + GOLDEN_GAMMA * (index + 1)) >> 40) / (float)(1u << 24);
+}
+
 void Random::setSeed(uint64_t seed) {
   this->seed = seed;
   this->state = seed;
@@ -28,8 +33,8 @@ void Random::rewind() {
 }
 
 float Random::nextUnit() {
-  this->state += GOLDEN_GAMMA;
+  const float value = unitAt(this->state, 0);
 
-  // Старшие 24 бита: столько точно помещается в мантиссу float, результат строго меньше 1
-  return (float)(mix(this->state) >> 40) / (float)(1u << 24);
+  this->state += GOLDEN_GAMMA;
+  return value;
 }

@@ -13,6 +13,7 @@ constexpr uint32_t MAX_CHUNK_FRAMES = 32;
 constexpr float REFERENCE_PITCH = 69.0f;
 
 struct GraphPlan;
+struct LfoClock;
 
 /**
  * Аудиосигнал одного соединения: всегда стерео (D-026)
@@ -84,7 +85,7 @@ struct ModulationChunk {
   float* outputs; // Значения выходов модуляции на конце участка, в порядке описания
   ReadoutCell* readouts = nullptr; // Ячейки показаний, как у ProcessChunk
   const LfoShape* lfoShape = nullptr;
-  double freePhase = 0; // Опорная фаза FREE на начало участка
+  const LfoClock* freeClock = nullptr; // Общий ход голосового LFO в FREE
 };
 
 /**

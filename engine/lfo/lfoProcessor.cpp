@@ -1,5 +1,7 @@
 #include "./lfoProcessor.h"
 
+#include "../random/random.h"
+
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -12,9 +14,24 @@ namespace {
   constexpr uint32_t PARAM_POLARITY = 5;
   constexpr uint32_t PARAM_MODE = 6;
   constexpr uint32_t PARAM_PHASE = 7;
+  constexpr uint32_t PARAM_TYPE = 8;
+  constexpr uint32_t PARAM_SMOOTH = 9;
 
   const TimeScale RATE = { .syncKey = "sync", .minSeconds = 1.0f / 50.0f, .maxSeconds = 100.0f, .isFrequency = true };
   const TimeScale TIME = { .syncKey = "sync", .minSeconds = 0.001f, .maxSeconds = 30.0f, .isZeroAtMinimum = true, .hasZeroStep = true };
+
+  // Соседние периоды делят одну точку. Даже при позднем входе в FREE не нужна история.
+  float sampleRandom(uint64_t seed, const LfoPosition& position, float smooth) {
+    const float target = Random::unitAt(seed, position.cycle + 1);
+
+    if (position.phase >= smooth) {
+      return target;
+    }
+
+    const float t = (float)(position.phase / smooth);
+
+    return std::lerp(Random::unitAt(seed, position.cycle), target, t * t * (3 - 2 * t));
+  }
 
   std::unique_ptr<ModuleProcessor> createLfoProcessor() {
     return std::make_unique<LfoProcessor>();
@@ -98,23 +115,59 @@ const ModuleDescriptor LFO_DESCRIPTOR = {
       .unit = "°",
       .isModulatable = true,
     },
+    {
+      .key = "type",
+      .name = "Type",
+      .minValue = 0.0f,
+      .maxValue = 1.0f,
+      .defaultValue = 0.0f,
+      .isStepped = true,
+      .choices = { "Classic", "Random" },
+    },
+    {
+      .key = "smooth",
+      .name = "Smooth",
+      .minValue = 0.0f,
+      .maxValue = 100.0f,
+      .defaultValue = 0.0f,
+      .unit = "%",
+      .isModulatable = true,
+    },
   },
   .isAllowedInPoly = true,
   .createProcessor = createLfoProcessor,
 };
 
+void LfoPosition::advance(double cycles) {
+  const double next = this->phase + cycles;
+
+  // При неверном темпе хоста исключаем переполнение приведения к целому.
+  if (!(next >= 0 && next < 0x1p64)) {
+    return;
+  }
+
+  this->cycle += (uint64_t)next;
+  this->phase = next - std::floor(next);
+}
+
 void LfoClock::advance(float rate, bool synced, float tempo, float sampleRate) {
   const float frequency = 1.0f / toSeconds(RATE, rate, synced, tempo);
 
   this->step = (double)frequency / sampleRate;
-  this->phase = std::fmod(this->phase + this->step * MAX_CHUNK_FRAMES, 1.0);
+  this->start = this->end;
+  this->end.advance(this->step * MAX_CHUNK_FRAMES);
 }
 
-double LfoClock::at(uint32_t offset) const {
-  // К моменту MIDI-события расчёт уже дошёл до правой границы сетки.
-  const double position = this->phase - this->step * (MAX_CHUNK_FRAMES - offset);
+LfoPosition LfoClock::at(uint32_t offset) const {
+  LfoPosition position = this->start;
 
-  return position - std::floor(position);
+  position.advance(this->step * offset);
+  return position;
+}
+
+void LfoProcessor::seed(uint64_t value) {
+  this->clock.seed = value;
+  this->launches = 0;
 }
 
 void LfoProcessor::prepare(float sampleRate) {
@@ -127,13 +180,16 @@ void LfoProcessor::reset() {
   this->catchUp = 0;
   this->delayProgress = 0;
   this->fadeProgress = 0;
-  this->phase = 0.0;
+  this->position = {};
   this->hasOutput = false;
   this->fade = 1;
 }
 
 void LfoProcessor::rewind() {
-  this->clock = {};
+  this->clock.start = {};
+  this->clock.end = {};
+  this->clock.step = 0;
+  this->launches = 0;
 }
 
 void LfoProcessor::trigger(uint32_t offset) {
@@ -163,7 +219,18 @@ void LfoProcessor::modulate(const ModulationChunk& chunk) {
     }
 
     this->started = true;
-    this->phase = free ? chunk.freePhase : 0;
+    this->followsClock = free && chunk.freeClock;
+    this->sequence = free ? this->clock.seed : this->clock.seed + ++this->launches;
+
+    if (this->followsClock) {
+      const auto& clock = *chunk.freeClock;
+      // При старте на границе MIDI приходит до расчёта следующего участка.
+      const uint32_t offset = frames ? MAX_CHUNK_FRAMES - frames
+        : chunk.voice->noteOffset ? chunk.voice->noteOffset : MAX_CHUNK_FRAMES;
+
+      this->position = clock.at(offset);
+      this->sequence = clock.seed;
+    }
   }
 
   const bool isSynced = chunk.parameters[LFO_SYNC].end > 0.5f;
@@ -193,42 +260,71 @@ void LfoProcessor::modulate(const ModulationChunk& chunk) {
     }
   }
 
-  const float frequency = 1.0f / toSeconds(RATE, chunk.parameters[LFO_RATE].end, isSynced, chunk.tempo);
-  const double offset = chunk.parameters[PARAM_PHASE].end / 360.0;
-  this->phase += (double)frequency / this->sampleRate * active;
-  double position = 0;
+  this->render(chunk, active, isSynced);
+}
 
-  if (mode == LFO_MODE::ENV) {
-    position = std::min(1.0, this->phase + offset);
-
-    if (position == 1) {
-      this->phase = 1; // Удержание не снимается последующей модуляцией Phase
-    }
-  } else {
-    this->phase -= std::floor(this->phase);
-    position = this->phase + offset;
-    position -= std::floor(position);
-  }
-
-  const auto wave = (LFO_WAVE)chunk.parameters[PARAM_WAVE].end;
-  const auto& shape = wave == LFO_WAVE::CUSTOM && chunk.lfoShape ? *chunk.lfoShape : getLfoTemplate(wave);
+void LfoProcessor::render(const ModulationChunk& chunk, double active, bool isSynced) {
+  const bool random = chunk.parameters[PARAM_TYPE].end > 0.5f;
   const bool unipolar = chunk.parameters[PARAM_POLARITY].end > 0.5f;
-  const auto sample = [&](double position) {
-    const double level = sampleLfoShape(shape, position);
-
+  const bool oneShot = this->mode == LFO_MODE::ENV;
+  const auto polarize = [unipolar](double level) {
     return (float)(unipolar ? level : 2 * level - 1);
   };
 
-  // Сравниваем в одной фазе: сглаживаем правку, но сохраняем скачки самой волны.
-  if (this->hasOutput && sample(this->previousPosition) != this->previousTarget) {
+  if (!random || !oneShot) {
+    const float frequency = 1.0f / toSeconds(RATE, chunk.parameters[LFO_RATE].end, isSynced, chunk.tempo);
+    const double step = (double)frequency / this->sampleRate;
+
+    if (oneShot) {
+      this->position.phase = std::min(1.0, this->position.phase + step * active);
+    } else if (active > 0) {
+      // После расхождения голос не выравнивается с общим ходом (D-156).
+      this->followsClock = this->followsClock && chunk.freeClock && step == chunk.freeClock->step;
+
+      if (this->followsClock) {
+        this->position = chunk.freeClock->end;
+      } else {
+        this->position.advance(step * active);
+      }
+    }
+  }
+
+  bool edited = this->wasRandom != random || this->wasUnipolar != unipolar;
+  float target;
+
+  if (random) {
+    const float smooth = chunk.parameters[PARAM_SMOOTH].end / 100.0f;
+
+    target = polarize(oneShot ? Random::unitAt(this->sequence, 0) : sampleRandom(this->sequence, this->position, smooth));
+  } else {
+    double position = this->position.phase + chunk.parameters[PARAM_PHASE].end / 360.0;
+
+    if (oneShot && position >= 1) {
+      position = 1;
+      this->position.phase = 1;
+    } else if (!oneShot) {
+      position -= std::floor(position);
+    }
+
+    const auto wave = (LFO_WAVE)chunk.parameters[PARAM_WAVE].end;
+    const auto& shape = wave == LFO_WAVE::CUSTOM && chunk.lfoShape ? *chunk.lfoShape : getLfoTemplate(wave);
+
+    // Сравниваем в одной фазе: сглаживаем правку, но сохраняем скачки самой волны.
+    edited = edited || polarize(sampleLfoShape(shape, this->previousPosition)) != this->previousTarget;
+    this->previousPosition = position;
+    target = polarize(sampleLfoShape(shape, position));
+  }
+
+  if (this->hasOutput && edited) {
     this->fadeStart = this->output;
     this->fade = 0;
   }
 
-  this->previousPosition = position;
-  this->previousTarget = sample(position);
+  this->wasRandom = random;
+  this->wasUnipolar = unipolar;
+  this->previousTarget = target;
   this->fade = std::min(1.0f, this->fade + chunk.frames / (0.01f * this->sampleRate));
   this->output = std::lerp(this->fadeStart, this->previousTarget, this->fade);
   this->hasOutput = true;
-  chunk.outputs[0] = free ? this->output : (float)(this->output * this->fadeProgress);
+  chunk.outputs[0] = this->mode == LFO_MODE::FREE ? this->output : (float)(this->output * this->fadeProgress);
 }

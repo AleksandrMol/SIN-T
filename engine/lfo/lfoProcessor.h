@@ -10,15 +10,24 @@ inline constexpr uint32_t LFO_SYNC = 2;
 
 enum class LFO_MODE { FREE, RETRIG, ENV };
 
+struct LfoPosition {
+  uint64_t cycle = 0;
+  double phase = 0;
+
+  void advance(double cycles);
+};
+
 /**
  * Общий ход FREE в генераторе. Хранится у первого слота, не сбрасывается нотой.
  */
 struct LfoClock {
-  double phase = 0;
+  uint64_t seed = 0;
+  LfoPosition start;
+  LfoPosition end;
   double step = 0;
 
   void advance(float rate, bool synced, float tempo, float sampleRate);
-  double at(uint32_t offset) const;
+  LfoPosition at(uint32_t offset) const;
 };
 
 /**
@@ -28,6 +37,7 @@ struct LfoClock {
 class LfoProcessor : public ModuleProcessor {
   public:
     void prepare(float sampleRate) override;
+    void seed(uint64_t value) override;
     void reset() override;
     void rewind() override;
     void trigger(uint32_t offset);
@@ -36,6 +46,11 @@ class LfoProcessor : public ModuleProcessor {
     void modulate(const ModulationChunk& chunk) override;
 
   private:
+    /**
+     * Продвигает форму на остаток участка после Delay и применяет полярность и Fade In.
+     */
+    void render(const ModulationChunk& chunk, double active, bool isSynced);
+
     float sampleRate = 44100.0f;
     bool started = false;
     bool pending = false;
@@ -49,5 +64,10 @@ class LfoProcessor : public ModuleProcessor {
     float output = 0;
     float fadeStart = 0;
     float fade = 1;
-    double phase = 0.0; // 0..1. В double, иначе на низких частотах шаг теряется при сложении
+    LfoPosition position;
+    bool followsClock = false;
+    bool wasRandom = false;
+    bool wasUnipolar = false;
+    uint64_t sequence = 0;
+    uint64_t launches = 0;
 };

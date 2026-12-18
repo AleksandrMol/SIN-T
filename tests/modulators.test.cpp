@@ -106,7 +106,17 @@ namespace {
       const float rate = synced ? waveRate : lfoRate(waveRate);
       const float sync = synced ? 1.0f : 0.0f;
 
-      this->parameters = { { wave, wave }, { rate, rate }, { sync, sync }, {}, {}, {}, {}, {} };
+      this->parameters = { { wave, wave }, { rate, rate }, { sync, sync }, {}, {}, {}, {}, {}, {}, {} };
+    }
+
+    void random(LFO_MODE mode, float smooth) {
+      const auto& scale = *findByKey(LFO_DESCRIPTOR.parameters, "rate")->timeScale;
+
+      this->setParameters(2, parseTime(scale, "1/4", true).value(), true);
+      this->parameters[5].end = 1;
+      this->parameters[6].end = (float)mode;
+      this->parameters[8].end = 1;
+      this->parameters[9].end = smooth;
     }
 
     float advance(uint32_t frames) {
@@ -676,10 +686,14 @@ TEST_CASE("Classic: 64 узла сохраняются в пресете и бу
 
   REQUIRE(model.apply(SetLfoShape{ id, shape }));
   REQUIRE(model.apply(SetParameter{ id, "polarity", 1 }));
+  REQUIRE(model.apply(SetParameter{ id, "type", 1 }));
+  REQUIRE(model.apply(SetParameter{ id, "smooth", 37.5f }));
   const auto loaded = loadModel(&registry, saveModel(model));
 
   REQUIRE(loaded);
   CHECK(loaded->findModule(id)->lfoShape == shape);
+  CHECK(loaded->findModule(id)->parameters.at("type") == 1);
+  CHECK(loaded->findModule(id)->parameters.at("smooth") == 37.5f);
   CHECK(loaded->findModule(id)->parameters.at("wave") == (float)LFO_WAVE::CUSTOM);
   CHECK(loaded->findModule(id)->parameters.at("polarity") == 1);
   const auto fragment = copyFragment(model, { id });
@@ -763,4 +777,64 @@ TEST_CASE("FREE сохраняет разницу фаз после выравн
   for (int i = 0; i < 4; i++) {
     CHECK(second.advance(4800) - first.advance(4800) == doctest::Approx(0.25));
   }
+}
+
+TEST_CASE("Random: Smooth задаёт длительность S-образного перехода внутри периода") {
+  LfoFixture steps;
+  steps.random(LFO_MODE::FREE, 0);
+  const float first = steps.advance(0);
+
+  CHECK(first >= 0);
+  CHECK(first < 1);
+  CHECK(steps.advance(23999) == first);
+  const float second = steps.advance(2);
+  REQUIRE(second != first);
+
+  for (const float smooth : { 25.0f, 37.5f, 100.0f }) {
+    LfoFixture fixture;
+    fixture.random(LFO_MODE::FREE, smooth);
+    const uint32_t quarter = (uint32_t)(60 * smooth);
+
+    CHECK(fixture.advance(24000) == doctest::Approx(first));
+    CHECK(fixture.advance(quarter) == doctest::Approx(first + (second - first) * 0.15625f));
+    CHECK(fixture.advance(quarter) == doctest::Approx((first + second) / 2));
+    CHECK(fixture.advance(quarter * 2) == doctest::Approx(second));
+    CHECK(fixture.advance(24000 - quarter * 4) == doctest::Approx(second));
+  }
+}
+
+TEST_CASE("Random ENV: один выбор до следующей ноты, Rate, Phase и Smooth не влияют") {
+  LfoFixture fixture;
+  fixture.random(LFO_MODE::ENV, 100);
+  fixture.context.isVoice = false;
+  CHECK(fixture.advance(100) == 0);
+  fixture.lfo.trigger(0);
+  const float first = fixture.advance(0);
+
+  REQUIRE(first > 0);
+  fixture.parameters[1].end = 1;
+  fixture.parameters[7].end = 360;
+  fixture.parameters[9].end = 0;
+  CHECK(fixture.advance(480000) == first);
+  fixture.lfo.trigger(12);
+  CHECK(fixture.advance(32) != first);
+  fixture.lfo.reset();
+  fixture.lfo.rewind();
+  fixture.lfo.trigger(0);
+  CHECK(fixture.advance(32) == first);
+}
+
+TEST_CASE("Random RETRIG: новая последовательность с начала периода, полный сброс повторяет рендер") {
+  LfoFixture fixture;
+  fixture.random(LFO_MODE::RETRIG, 0);
+  const float first = fixture.advance(17000);
+  fixture.lfo.reset();
+  const float second = fixture.advance(0);
+
+  CHECK(first != second);
+  CHECK(fixture.advance(23000) == second);
+  CHECK(fixture.advance(1100) != second);
+  fixture.lfo.reset();
+  fixture.lfo.rewind();
+  CHECK(fixture.advance(0) == first);
 }

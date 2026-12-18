@@ -1485,6 +1485,15 @@ TEST_CASE_FIXTURE(ModulationFixture, "Модуляция не выделяет �
   const ModuleId globalLfo = this->add("lfo");
   const ModuleId mainDc = this->addMainDc();
 
+  SUBCASE("Classic") {}
+  SUBCASE("Random") {
+    this->set(localLfo, "type", 1);
+    this->set(localLfo, "mode", (float)LFO_MODE::FREE);
+    this->set(localLfo, "smooth", 100);
+    this->set(globalLfo, "type", 1);
+    this->set(globalLfo, "mode", (float)LFO_MODE::RETRIG);
+  }
+
   this->set(first.generator, "polyphony", 4.0f);
   this->route(localEnv, first.dc, "level");
   this->route(localLfo, first.dc, "curved", 0.25f);
@@ -1576,4 +1585,50 @@ TEST_CASE_FIXTURE(ModulationFixture, "FREE: Velocity меняет скорост
   // Первый голос за 100 мс прошёл 0,4 цикла, новый стартует с общих 0,2.
   CHECK(this->run(1).back() == doctest::Approx(0.3));
   CHECK(this->renderPhrase(31) == this->renderPhrase(257));
+}
+
+TEST_CASE_FIXTURE(ModulationFixture, "Random FREE: поздний голос входит в текущий переход, Rate может развести голоса") {
+  const Voice voice = this->addDcGenerator();
+  const ModuleId lfo = this->add("lfo", voice.generator);
+
+  this->set(lfo, "type", 1);
+  this->set(lfo, "mode", (float)LFO_MODE::FREE);
+  this->set(lfo, "polarity", 1);
+  this->set(lfo, "smooth", 100);
+  this->set(lfo, "rate", lfoRate(10));
+  this->route(lfo, voice.dc, "level", 0.5f);
+
+  bool different = false;
+  SUBCASE("Общий ход") {}
+  SUBCASE("Ускорение по Velocity") {
+    this->route(voice.generator, lfo, "rate", lfoRate(20) - lfoRate(10), "velocity");
+    different = true;
+  }
+
+  this->apply();
+  const auto play = [&](bool overlap) {
+    this->engine.reset();
+    this->engine.noteOn(note(KEY_A4), 1);
+    this->run(10981, 127);
+
+    if (overlap) {
+      this->engine.noteOn(note(KEY_C5), 0.5f);
+    }
+
+    return this->run(24000, 33);
+  };
+
+  const auto single = play(false);
+  const auto both = play(true);
+
+  // С первой полной границы сетки значения совпадают точно, включая смену периодов.
+  if (different) {
+    CHECK(both.back() != 2 * single.back());
+  } else {
+    for (size_t i = 32; i < single.size(); i++) {
+      REQUIRE(both[i] == 2 * single[i]);
+    }
+  }
+
+  CHECK(this->renderPhrase(17) == this->renderPhrase(512));
 }

@@ -64,3 +64,13 @@ TEST_CASE("Последовательность повторяется посл�
   CHECK(draw(otherModule, 16) != reference);
   CHECK(draw(otherVoice, 16) != reference);
 }
+
+TEST_CASE("Random: выбор по номеру периода совпадает с последовательным чтением") {
+  Random random;
+  const uint64_t seed = Random::makeSeed(3, 5);
+  random.setSeed(seed);
+
+  for (int i = 0; i < DRAW_COUNT; i++) {
+    REQUIRE(Random::unitAt(seed, i) == random.nextUnit());
+  }
+}
