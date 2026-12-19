@@ -31,6 +31,7 @@ struct EnvFixture : EditorFixture {
   EnvFixture() {
     this->openGenerator();
     this->env = this->findModule("env");
+    this->panCanvas({ 1000, 520 }, { 1000, 280 });
   }
 
   EnvScreen* screen() const {
@@ -500,6 +501,7 @@ TEST_CASE_FIXTURE(EnvFixture, "Указатель ENV следует за зву
   CHECK(*this->screen()->getPointer() > first);
   CHECK_FALSE(this->view->update());
 
+  this->panCanvas({ 1000, 280 }, { 1000, 520 });
   this->click(this->blockTitle(this->findModule("oscillator")));
   CHECK_FALSE(this->screen()->getPointer());
   this->click(this->blockTitle(this->env));

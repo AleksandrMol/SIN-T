@@ -78,6 +78,7 @@ TEST_CASE_FIXTURE(EditorFixture, "Выход и макросы нельзя уд
 
 TEST_CASE_FIXTURE(EditorFixture, "Меняется та ручка, которую взяли, а не первая в блоке") {
   this->openGenerator();
+  this->panCanvas({ 1000, 520 }, { 1000, 280 });
 
   const ModuleId env = this->findModule("env");
   const auto& parameters = this->model().findModule(env)->descriptor->parameters;
@@ -692,12 +693,12 @@ TEST_CASE_FIXTURE(EditorFixture, "Рамка выделяет задетые б�
 
   // От пустого места под фильтром вверх: рамка задевает только фильтр
   const Rml::Vector2f filterBox = this->offset(this->block(filter));
-  const Rml::Vector2f below(filterBox.x + 20.0f, this->offset(canvas).y + this->size(canvas).y - 10.0f);
+  const Rml::Vector2f below(filterBox.x + 120.0f, this->offset(canvas).y + this->size(canvas).y - 10.0f);
 
   this->moveMouse(below);
   this->press();
   this->moveMouse(below + Rml::Vector2f(10.0f, -20.0f));
-  this->moveMouse(Rml::Vector2f(filterBox.x + 40.0f, filterBox.y + 20.0f));
+  this->moveMouse(Rml::Vector2f(filterBox.x + 90.0f, filterBox.y + 20.0f));
   CHECK_FALSE(marquee->IsClassSet("hidden"));
   CHECK(this->view->getFocused() == std::set<ModuleId>{ filter });
   this->release();

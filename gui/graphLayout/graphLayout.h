@@ -5,6 +5,8 @@
 
 #include "../../engine/synthModel/synthModel.h"
 
+bool isWideModulator(const ModuleInstance& module);
+
 /**
  * Узкий блок: у модуля мало ручек, и он не генератор. Таких ручек в ряду две, а не четыре
  */

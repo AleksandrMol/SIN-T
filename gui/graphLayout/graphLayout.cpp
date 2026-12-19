@@ -23,7 +23,7 @@ namespace {
   constexpr float STUB_NOTE_HEIGHT = 28.0f;
   constexpr float OSCILLATOR_BODY_HEIGHT = 216.0f; // Своя лицевая сторона (D-108)
   constexpr float FILTER_BODY_HEIGHT = 204.0f; // Своя лицевая сторона (D-112)
-  constexpr float ENV_BODY_HEIGHT = 260.0f; // Своя лицевая сторона (D-144)
+  constexpr float ENV_BODY_HEIGHT = 366.0f; // Своя лицевая сторона (D-144)
 
   bool isOnCanvas(const ModuleInstance& module, std::optional<ModuleId> graph) {
     return module.owner == graph && module.descriptor->role != MODULE_ROLE::MACROS;
@@ -57,6 +57,10 @@ namespace {
 
     return columns;
   }
+}
+
+bool isWideModulator(const ModuleInstance& module) {
+  return !module.isStub() && (module.descriptor->type == ENV_DESCRIPTOR.type || module.descriptor->type == "lfo");
 }
 
 bool isSmallBlock(const ModuleInstance& module) {
@@ -133,8 +137,8 @@ std::map<ModuleId, ModulePosition> computeLayout(const SynthModel& model, std::o
   for (const ModuleId id : modulators) {
     positions[id] = { left, modulatorTop };
     const auto& module = *model.findModule(id);
-    // Панель LFO шире обычной на 80 rem.
-    left += COLUMN_WIDTH + (!module.isStub() && module.descriptor->type == "lfo" ? 80 : 0);
+    // Панель ENV или LFO шире обычной на 80 rem.
+    left += COLUMN_WIDTH + (isWideModulator(module) ? 80 : 0);
   }
 
   return positions;

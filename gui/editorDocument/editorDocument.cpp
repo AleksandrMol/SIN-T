@@ -136,7 +136,7 @@ const char* const EDITOR_DOCUMENT = R"RML(
   .block:hover { box-shadow: #3d8de870 0rem 0rem 0rem 1rem, #000000c0 0rem 5rem 12rem; }
   .block.stub { box-shadow: #c0485c 0rem 0rem 0rem 1rem, #000000b0 0rem 4rem 10rem; }
   .block.small { width: 134rem; }
-  .block.lfo-block { width: 332rem; }
+  .block.wide-modulator { width: 332rem; }
   /* Фокус (D-121): тонкая рамка в цвет акцента и мягкое свечение, при наведении тоже */
   .block.focused, .block.focused:hover {
     box-shadow: #6fa8ec 0rem 0rem 0rem 1rem, #3d8de860 0rem 0rem 12rem 3rem, #000000b0 0rem 4rem 10rem;
@@ -273,7 +273,7 @@ R"RML(
   .lfo-tools { margin-bottom: 4rem; }
   .lfo-tools .step-select { margin-right: 5rem; }
   .lfo-tools .lfo-grid { flex: 0 0 37rem; height: 20rem; decorator: plate(display 2rem none); }
-  .lfo-screen { height: 176rem; drag: drag; }
+  .env-screen, .lfo-screen { height: 176rem; drag: drag; }
   .lfo-options { margin-top: 4rem; justify-content: space-between; }
   .lfo-button {
     height: 20rem; line-height: 20rem; font-size: 10rem; font-weight: 600; text-align: center;
@@ -301,7 +301,7 @@ R"RML(
   .sync-option { padding: 0 4rem; line-height: 20rem; font-size: 9rem; font-weight: 600; color: #5d6572; }
   .sync-switch .sync-ms, .sync-switch.is-on .sync-bpm { color: #9fc4f5; }
   .sync-switch.is-on .sync-ms { color: #5d6572; }
-  .env-screen { position: relative; height: 70rem; cursor: pointer; drag: drag; }
+  .env-screen { position: relative; cursor: pointer; }
   /* Слой подписей с теми же отступами, что у огибающей на экране (MARGIN в envScreen): место подписи — процент ширины. Подписи в полосе под огибающей */
   .env-labels { position: absolute; left: 6rem; right: 6rem; top: 0; bottom: 0; pointer-events: none; }
   .env-label { position: absolute; bottom: 2rem; margin-left: 2rem; font-size: 8rem; color: #6d7684; white-space: nowrap; pointer-events: none; }

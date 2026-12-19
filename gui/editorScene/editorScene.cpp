@@ -427,8 +427,8 @@ void EditorScene::buildBlock(const ModuleInstance& module, ModulePosition positi
 
   addElement(header, "div", "block-title", isOutput ? descriptor.name : makeModuleLabel(model, module));
 
+  block->SetClass("wide-modulator", isWideModulator(module));
   if (!module.isStub() && descriptor.type == "lfo") {
-    block->SetClass("lfo-block", true);
     std::set<std::string> placed;
     this->buildStepSelect(header, module, "type", placed);
   }
