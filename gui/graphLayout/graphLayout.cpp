@@ -23,7 +23,6 @@ namespace {
   constexpr float STUB_NOTE_HEIGHT = 28.0f;
   constexpr float OSCILLATOR_BODY_HEIGHT = 216.0f; // Своя лицевая сторона (D-108)
   constexpr float FILTER_BODY_HEIGHT = 204.0f; // Своя лицевая сторона (D-112)
-  constexpr float ENV_BODY_HEIGHT = 366.0f; // Своя лицевая сторона (D-144)
 
   bool isOnCanvas(const ModuleInstance& module, std::optional<ModuleId> graph) {
     return module.owner == graph && module.descriptor->role != MODULE_ROLE::MACROS;
@@ -84,13 +83,8 @@ float getBlockHeight(const ModuleInstance& module) {
     return FRAME_HEIGHT + FILTER_BODY_HEIGHT;
   }
 
-  // Своя лицевая сторона (D-144), её строит EditorScene::buildEnvFace
-  if (descriptor.type == ENV_DESCRIPTOR.type) {
-    return FRAME_HEIGHT + ENV_BODY_HEIGHT;
-  }
-
-  if (descriptor.type == "lfo") {
-    // Отступы, строка формы, экран, режимы, ряд ручек (D-154)
+  if (isWideModulator(module)) {
+    // ENV и LFO: отступы, верхняя строка, экран, заголовки или режимы, ряд ручек
     return FRAME_HEIGHT + 8 + 24 + 182 + 24 + 76;
   }
 

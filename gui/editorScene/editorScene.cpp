@@ -309,6 +309,12 @@ bool EditorScene::refreshReadouts(const std::set<ModuleId>& focus) {
   return isChanged;
 }
 
+void EditorScene::hoverLfo(Rml::Element* target, Rml::Vector2f mouse) {
+  for (const auto& view : this->lfoScreens) {
+    view.screen->hover(view.screen == target ? std::optional(mouse) : std::nullopt);
+  }
+}
+
 const EnvScreenView* EditorScene::findEnvScreen(ModuleId module) const {
   const auto view = std::ranges::find(this->envScreens, module, &EnvScreenView::module);
 
@@ -476,7 +482,7 @@ void EditorScene::buildBlock(const ModuleInstance& module, ModulePosition positi
   this->buildPorts(block, module);
 }
 
-void EditorScene::buildKnob(Rml::Element* parent, const ModuleInstance& module, const ParameterDescriptor& parameter) {
+void EditorScene::buildKnob(Rml::Element* parent, const ModuleInstance& module, const ParameterDescriptor& parameter, const std::string& label) {
   Rml::Element* cell = addElement(parent, "div", "knob-cell");
 
   cell->SetAttribute("data-module", (int)module.id);
@@ -487,12 +493,13 @@ void EditorScene::buildKnob(Rml::Element* parent, const ModuleInstance& module, 
   knob->SetAttribute("data-drag", "knob");
   knob->setOrigin(findOrigin(parameter));
 
-  addElement(cell, "div", "knob-name", parameter.shortName.empty() ? parameter.name : parameter.shortName);
+  const auto& name = parameter.shortName.empty() ? parameter.name : parameter.shortName;
+  addElement(cell, "div", "knob-name", label.empty() ? name : label);
 
   Rml::Element* value = addElement(cell, "div", "knob-value");
 
   this->addParameterMarks(cell, module, parameter);
-  this->knobs.push_back({ knob, cell, value, module.id, &parameter, "" });
+  this->knobs.push_back({ knob, cell, value, module.id, &parameter, "", module.descriptor->type == ENV_DESCRIPTOR.type });
 }
 
 /**
@@ -694,19 +701,13 @@ void EditorScene::buildFilterFace(Rml::Element* body, const ModuleInstance& modu
 
 /**
  * Лицевая сторона ENV по референсу (D-144): над экраном переключатель BPM/MS, на экране огибающая с узлами,
- * под ним ручки стадий, ниже ручки изгибов
+ * под ним один ряд ручек стадий и изгибов
  */
 void EditorScene::buildEnvFace(Rml::Element* body, const ModuleInstance& module) {
   std::set<std::string> placed;
 
-  const auto addKnob = [&](Rml::Element* parent, const std::string& key) {
-    if (const ParameterDescriptor* parameter = findByKey(module.descriptor->parameters, key)) {
-      this->buildKnob(parent, module, *parameter);
-      placed.insert(key);
-    }
-  };
-
   body->SetClass("module-face", true);
+  body->SetClass("env-face", true);
 
   Rml::Element* options = addElement(body, "div", "env-options");
 
@@ -732,17 +733,23 @@ void EditorScene::buildEnvFace(Rml::Element* body, const ModuleInstance& module)
   envelope->SetAttribute("data-module", (int)module.id);
   this->envScreens.push_back({ envelope, module.id });
 
-  Rml::Element* stages = addElement(body, "div", "knob-row");
+  auto* row = addElement(body, "div", "knob-row");
+  const auto group = [&](const char* title, std::initializer_list<std::pair<const char*, const char*>> knobsAndLabels) {
+    auto* section = addElement(row, "div", "env-group");
+    addElement(section, "div", "env-title", title);
+    auto* knobs = addElement(section, "div", "knob-row");
 
-  for (const char* key : { "attack", "hold", "decay", "sustain", "release" }) {
-    addKnob(stages, key);
-  }
+    for (const auto& [key, label] : knobsAndLabels) {
+      if (const auto* parameter = findByKey(module.descriptor->parameters, key)) {
+        this->buildKnob(knobs, module, *parameter, label);
+        placed.insert(key);
+      }
+    }
+  };
 
-  Rml::Element* curves = addElement(body, "div", "knob-row");
-
-  for (const char* key : { "attackCurve", "decayCurve", "releaseCurve" }) {
-    addKnob(curves, key);
-  }
+  group("ENVELOPE", { { "attack", "A" }, { "hold", "H" }, { "decay", "D" }, { "sustain", "S" }, { "release", "R" } });
+  addElement(row, "div", "knob-divider");
+  group("CURVE", { { "attackCurve", "A" }, { "decayCurve", "D" }, { "releaseCurve", "R" } });
 
   this->buildRemainingKnobs(body, module, placed);
 }

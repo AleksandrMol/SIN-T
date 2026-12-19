@@ -119,6 +119,27 @@ namespace {
   }
 }
 
+void LfoScreen::hover(std::optional<Rml::Vector2f> mouse) {
+  std::optional<Highlight> next;
+
+  if (mouse && !this->shape.empty()) {
+    const auto [kind, index] = pick(this->shape, local(this, *mouse), extent(this));
+
+    if (kind != HIT::EMPTY) {
+      next = Highlight{ index, kind != HIT::NODE };
+    }
+  }
+
+  if (next != this->highlight) {
+    this->highlight = next;
+    this->markDirty();
+  }
+}
+
+std::optional<LfoScreen::Highlight> LfoScreen::getHighlight() const {
+  return this->highlight;
+}
+
 LfoNode LfoScreen::position(Rml::Vector2f mouse) {
   const auto p = local(this, mouse);
   const auto size = extent(this);
@@ -205,6 +226,10 @@ void LfoScreen::refresh(const ModuleInstance& module) {
   this->columns = columns;
   this->rows = rows;
   this->unipolar = unipolar;
+
+  if (random || this->shape.size() != classic.size()) {
+    this->highlight.reset();
+  }
 
   if (random) {
     this->shape.clear();
@@ -318,6 +343,19 @@ void LfoScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
 
   for (const LfoNode& node : this->shape) {
     builder.addRing({ .center = point(node.x, node.y), .outerRadius = 3 * scale }, single(ink), single(ink));
+  }
+
+  if (this->highlight) {
+    const auto [i, curve] = *this->highlight;
+
+    if (!curve || bendable(this->shape[i], this->shape[i + 1])) {
+      const auto handle = curve ? marker(this->shape, i) : Rml::Vector2f(this->shape[i].x, this->shape[i].y);
+      const auto center = point(handle.x, handle.y);
+      const auto halo = single(withAlpha(ACCENT_COLOR, 90));
+      const auto lit = single(Rml::Colourb(230, 240, 255));
+      builder.addRing({ .center = center, .outerRadius = 7.5f * scale, .feather = 3 * scale, .steps = 24 }, halo, halo);
+      builder.addRing({ .center = center, .outerRadius = 4.5f * scale }, lit, lit);
+    }
   }
 
   if (this->pointer) {

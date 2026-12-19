@@ -258,3 +258,32 @@ TEST_CASE_FIXTURE(LfoFaceFixture, "Random читает накопленную и
   CHECK_FALSE(this->view->update());
   this->plugin->deactivate(this->plugin);
 }
+
+TEST_CASE_FIXTURE(LfoFaceFixture, "Classic подсвечивает узел и ручку изгиба при наведении на участок") {
+  auto* screen = dynamic_cast<LfoScreen*>(this->part("lfo-screen"));
+  REQUIRE(screen);
+  this->apply(SetLfoShape{ this->lfo, { { 0, 0 }, { 1, 1 } } });
+
+  this->moveMouse(this->point(1, 1));
+  REQUIRE(screen->getHighlight());
+  CHECK(screen->getHighlight()->index == 1);
+  CHECK_FALSE(screen->getHighlight()->curve);
+
+  for (float x : { 0.5f, 0.25f }) {
+    this->moveMouse(this->point(x, x));
+    REQUIRE(screen->getHighlight());
+    CHECK(screen->getHighlight()->index == 0);
+    CHECK(screen->getHighlight()->curve);
+  }
+
+  this->moveMouse(this->point(0.25f, 0.9f));
+  CHECK_FALSE(screen->getHighlight());
+  this->moveMouse(this->point(0, 0));
+  REQUIRE(screen->getHighlight());
+  this->moveMouse(this->point(-0.1f, 0));
+  CHECK_FALSE(screen->getHighlight());
+
+  this->moveMouse(this->point(0, 0));
+  this->apply(SetParameter{ this->lfo, "type", 1 });
+  CHECK_FALSE(screen->getHighlight());
+}

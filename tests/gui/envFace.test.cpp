@@ -529,3 +529,21 @@ TEST_CASE("Положение указателя ENV следует за дли�
   check(4.5f, 0.50f);
   check(4.9f, 0.62f);
 }
+
+TEST_CASE_FIXTURE(EnvFixture, "ENV и LFO одинакового размера, стадии и изгибы разделены в одном ряду") {
+  this->apply(AddModule{ "lfo", this->model().findModule(this->env)->owner });
+  const ModuleId lfo = this->findModule("lfo");
+  auto* panel = this->block(this->env);
+  auto* other = this->block(lfo);
+  REQUIRE(other);
+  CHECK(this->size(panel) == this->size(other));
+  CHECK(this->size(this->screen()) == this->size(other->QuerySelector("lfo-screen")));
+
+  auto* divider = panel->QuerySelector(".knob-divider");
+  REQUIRE(divider);
+  const auto release = this->center(this->knob(this->env, "release"));
+  const auto curve = this->center(this->knob(this->env, "attackCurve"));
+  CHECK(release.y == curve.y);
+  CHECK(release.x < this->center(divider).x);
+  CHECK(curve.x > this->center(divider).x);
+}

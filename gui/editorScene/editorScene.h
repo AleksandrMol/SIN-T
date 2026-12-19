@@ -31,7 +31,7 @@ struct KnobView {
   ModuleId module;
   const ParameterDescriptor* parameter;
   std::string shownText;
-  bool isShort = false; // Поле: число без единиц через пробел, имя параметра стоит рядом
+  bool isShort = false; // Компактная запись для полей и ручек ENV
 };
 
 /**
@@ -131,6 +131,7 @@ class EditorScene final {
     /**
      * Экран ENV модуля или тот, которым является элемент. Пусто, если такого нет
      */
+    void hoverLfo(Rml::Element* target, Rml::Vector2f mouse);
     const EnvScreenView* findEnvScreen(ModuleId module) const;
     const EnvScreenView* findEnvScreen(const Rml::Element* element) const;
 
@@ -189,7 +190,7 @@ class EditorScene final {
     void buildSources();
     void buildBlocks();
     void buildBlock(const ModuleInstance& module, ModulePosition position);
-    void buildKnob(Rml::Element* parent, const ModuleInstance& module, const ParameterDescriptor& parameter);
+    void buildKnob(Rml::Element* parent, const ModuleInstance& module, const ParameterDescriptor& parameter, const std::string& label = {});
     void buildField(Rml::Element* parent, const ModuleInstance& module, const ParameterDescriptor& parameter, const std::string& icon, const std::string& label, const std::string& className);
     void addParameterMarks(Rml::Element* cell, const ModuleInstance& module, const ParameterDescriptor& parameter);
     void addStepButton(Rml::Element* parent, ModuleId module, const std::string& parameter, int step, const std::string& text);

@@ -1635,8 +1635,8 @@ TEST_CASE_FIXTURE(EditorFixture, "В режиме BPM ручки времени 
     return std::string();
   };
 
-  CHECK(shown("decay") == "300 ms");
-  CHECK(shown("hold") == "0.0 ms");
+  CHECK(shown("decay") == "300ms");
+  CHECK(shown("hold") == "0.0ms");
 
   this->instance->hostTempo = 120.0f;
   this->apply(SetParameter{ env, "sync", 1.0f });

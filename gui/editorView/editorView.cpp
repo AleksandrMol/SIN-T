@@ -350,6 +350,7 @@ void EditorView::handleMouseMove(Rml::Event& event) {
     this->camera.movePan(this->mouse);
   } else if (this->drag.kind == DRAG_KIND::NONE) {
     this->hoverEnv(event.GetTargetElement());
+    this->scene.hoverLfo(event.GetTargetElement(), this->mouse);
   }
 }
 
@@ -692,8 +693,11 @@ void EditorView::endDrag(bool isCommit) {
 
       break;
 
-    case DRAG_KIND::DEPTH:
     case DRAG_KIND::LFO:
+      this->scene.hoverLfo(nullptr, this->mouse);
+      break;
+
+    case DRAG_KIND::DEPTH:
     case DRAG_KIND::NONE:
       break;
   }

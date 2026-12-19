@@ -12,6 +12,14 @@ class LfoScreen : public MeshElement {
   public:
     using MeshElement::MeshElement;
 
+    struct Highlight {
+      size_t index;
+      bool curve;
+      bool operator==(const Highlight&) const = default;
+    };
+
+    void hover(std::optional<Rml::Vector2f> mouse);
+    std::optional<Highlight> getHighlight() const;
     bool setHistory(std::vector<float> values);
     const std::vector<float>& getHistory() const;
     bool setPointer(std::optional<float> pointer);
@@ -25,6 +33,7 @@ class LfoScreen : public MeshElement {
     void build(MeshBuilder& builder, Rml::Vector2f size, float scale) override;
 
   private:
+    std::optional<Highlight> highlight;
     std::vector<float> history;
     std::optional<float> pointer;
     bool snap = false;

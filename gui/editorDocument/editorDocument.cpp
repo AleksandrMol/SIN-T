@@ -291,6 +291,10 @@ R"RML(
   .lfo-face.random .lfo-tools, .lfo-face.free .lfo-delay, .lfo-face.free .lfo-fadeIn,
   .lfo-face.random.env .lfo-rate, .lfo-face.random.env .lfo-smooth { visibility: hidden; }
 
+  .env-face .knob-cell { width: 38rem; }
+  .env-face .knob-value { font-size: 9rem; }
+  .env-group { display: flex; flex-direction: column; }
+  .env-title { height: 20rem; line-height: 20rem; font-size: 9rem; font-weight: 600; color: #9faabb; text-align: center; }
   .env-options { display: flex; flex-direction: row; justify-content: flex-start; height: 20rem; margin-bottom: 4rem; }
   .sync-switch {
     display: flex; flex-direction: row; height: 20rem; padding: 0 3rem; box-sizing: border-box;
