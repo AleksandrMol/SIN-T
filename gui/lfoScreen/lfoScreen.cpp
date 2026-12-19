@@ -6,6 +6,7 @@
 
 #include "../colorTools/colorTools.h"
 #include "../elementTools/elementTools.h"
+#include "../meshBuilder/handleHighlight.h"
 #include "../meshBuilder/meshBuilder.h"
 
 namespace {
@@ -335,13 +336,18 @@ void LfoScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
   }
 
   for (size_t i = 0; i + 1 < this->shape.size(); i++) {
-    if (bendable(this->shape[i], this->shape[i + 1])) {
+    if (this->highlight != Highlight{ i, true } && bendable(this->shape[i], this->shape[i + 1])) {
       const auto mid = marker(this->shape, i);
       builder.addRing({ .center = point(mid.x, mid.y), .innerRadius = 2 * scale, .outerRadius = 3.5f * scale }, single(ink), single(ink));
     }
   }
 
-  for (const LfoNode& node : this->shape) {
+  for (size_t i = 0; i < this->shape.size(); i++) {
+    if (this->highlight == Highlight{ i, false }) {
+      continue;
+    }
+
+    const auto& node = this->shape[i];
     builder.addRing({ .center = point(node.x, node.y), .outerRadius = 3 * scale }, single(ink), single(ink));
   }
 
@@ -350,11 +356,7 @@ void LfoScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
 
     if (!curve || bendable(this->shape[i], this->shape[i + 1])) {
       const auto handle = curve ? marker(this->shape, i) : Rml::Vector2f(this->shape[i].x, this->shape[i].y);
-      const auto center = point(handle.x, handle.y);
-      const auto halo = single(withAlpha(ACCENT_COLOR, 90));
-      const auto lit = single(Rml::Colourb(230, 240, 255));
-      builder.addRing({ .center = center, .outerRadius = 7.5f * scale, .feather = 3 * scale, .steps = 24 }, halo, halo);
-      builder.addRing({ .center = center, .outerRadius = 4.5f * scale }, lit, lit);
+      drawHandleHighlight(builder, point(handle.x, handle.y), scale);
     }
   }
 

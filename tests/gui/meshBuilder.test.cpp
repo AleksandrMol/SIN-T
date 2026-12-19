@@ -90,3 +90,16 @@ TEST_CASE("Короткая таблица цветов кольца не выв
   CHECK(vertexAt(mesh, 8, 0).colour == colors[2].ToPremultiplied(1.0f));
   CHECK(vertexAt(mesh, 8, 1).colour.alpha == 0);
 }
+
+TEST_CASE("Одноцветная палитра сохраняет свой цвет до отрисовки") {
+  Rml::Colourb color(230, 240, 255);
+  const auto palette = single(color);
+  color = Rml::Colourb(61, 141, 232, 90);
+
+  MeshBuilder builder;
+  builder.addRing({ .center = CENTER, .outerRadius = 4.5f, .steps = 24 }, palette, palette);
+  const auto mesh = builder.takeMesh();
+
+  REQUIRE_FALSE(mesh.vertices.empty());
+  CHECK(mesh.vertices.front().colour == Rml::Colourb(230, 240, 255).ToPremultiplied(1.0f));
+}

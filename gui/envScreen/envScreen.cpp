@@ -8,6 +8,7 @@
 
 #include "../colorTools/colorTools.h"
 #include "../elementTools/elementTools.h"
+#include "../meshBuilder/handleHighlight.h"
 #include "../meshBuilder/meshBuilder.h"
 
 namespace {
@@ -49,7 +50,6 @@ namespace {
 
   constexpr float NODE_RADIUS = 3.0f;
   constexpr float CURVE_RADIUS = 2.5f;
-  constexpr float HIGHLIGHT_RADIUS = 4.5f;
 
   constexpr float MAX_GRID_LINES = 8.0f;
   constexpr size_t MAX_LABELS = 4;
@@ -71,8 +71,6 @@ namespace {
   const Rml::Colourb LINE_COLOR(159, 196, 245);
   const Rml::Colourb NODE_COLOR(159, 196, 245);
   const Rml::Colourb CURVE_COLOR(127, 136, 150);
-  const Rml::Colourb HIGHLIGHT_COLOR(230, 240, 255);
-  const Rml::Colourb HALO_COLOR = withAlpha(ACCENT_COLOR, 90);
   const Rml::Colourb POINTER_COLOR = withAlpha(LINE_COLOR, 128);
 
   constexpr std::array<ENV_HANDLE, 7> ALL_HANDLES = {
@@ -569,18 +567,18 @@ void EnvScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
       continue;
     }
 
-    const bool isLit = this->highlight == handle;
-    const bool isCurve = isEnvCurveHandle(handle);
-    const float radius = (isLit ? HIGHLIGHT_RADIUS : isCurve ? CURVE_RADIUS : NODE_RADIUS) * scale;
     const Rml::Vector2f center = toPixel(point);
 
-    if (isLit) {
-      builder.addRing({ .center = center, .outerRadius = radius + 3.0f * scale, .feather = 3.0f * scale, .steps = 24 }, single(HALO_COLOR), single(HALO_COLOR));
+    if (this->highlight == handle) {
+      drawHandleHighlight(builder, center, scale);
+      continue;
     }
 
     // Ручка изгиба — кольцо, узел — точка: так их не спутать
-    const float inner = isCurve && !isLit ? radius - 1.2f * scale : 0.0f;
-    const Rml::Colourb color = isLit ? HIGHLIGHT_COLOR : isCurve ? CURVE_COLOR : NODE_COLOR;
+    const bool isCurve = isEnvCurveHandle(handle);
+    const float radius = (isCurve ? CURVE_RADIUS : NODE_RADIUS) * scale;
+    const float inner = isCurve ? radius - 1.2f * scale : 0.0f;
+    const Rml::Colourb color = isCurve ? CURVE_COLOR : NODE_COLOR;
 
     builder.addRing({ .center = center, .innerRadius = inner, .outerRadius = radius, .steps = 24 }, single(color), single(color));
   }

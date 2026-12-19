@@ -3,6 +3,7 @@
 // --zoom масштабирует холст на столько шагов Ctrl+= (отрицательные отдаляют)
 // --focus N ставит фокус на N первых модулей показанного графа
 // --note проигрывает начало ноты без вывода звука и оставляет указатель ENV на кадре
+// --hover X,Y наводит мышь на точку окна без нажатия
 // --right-click X,Y делает ПКМ в точке окна после остальных настроек: кадр с меню по месту
 // --hold держит окно открытым: за это время в него можно отправить события мыши снаружи
 // --bench БЛОКИxМАРШРУТЫ собирает большую схему и меряет путь от правки до готового кадра с настоящим OpenGL
@@ -81,6 +82,7 @@ int main(int argc, char** argv) {
   size_t benchRoutes = 0;
   std::string presetPath;
   std::optional<std::pair<int, int>> rightClick;
+  std::optional<std::pair<int, int>> hover;
 
   for (int index = 2; index < argc; index++) {
     if (!std::strcmp(argv[index], "--open")) {
@@ -97,12 +99,13 @@ int main(int argc, char** argv) {
       zoomSteps = std::atoi(argv[++index]);
     } else if (!std::strcmp(argv[index], "--hold") && index + 1 < argc) {
       holdMilliseconds = (int)(std::atof(argv[++index]) * 1000.0);
-    } else if (!std::strcmp(argv[index], "--right-click") && index + 1 < argc) {
+    } else if ((!std::strcmp(argv[index], "--right-click") || !std::strcmp(argv[index], "--hover")) && index + 1 < argc) {
+      auto& target = !std::strcmp(argv[index], "--hover") ? hover : rightClick;
       int x = 0;
       int y = 0;
 
       if (std::sscanf(argv[++index], "%d,%d", &x, &y) == 2) {
-        rightClick = { x, y };
+        target = { x, y };
       }
     } else if (!std::strcmp(argv[index], "--resize") && index + 1 < argc) {
       std::sscanf(argv[++index], "%ux%u", &resizeWidth, &resizeHeight);
@@ -219,6 +222,11 @@ int main(int argc, char** argv) {
     XResizeWindow(display, parent, resizeWidth, resizeHeight);
     XSync(display, False);
     gui->set_size(plugin, resizeWidth, resizeHeight);
+    pump(300);
+  }
+
+  if (hover) {
+    my_plugin_get_editor_window(instance).hover(hover->first, hover->second);
     pump(300);
   }
 

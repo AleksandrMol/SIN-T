@@ -446,6 +446,13 @@ void PluginWindow::setFocused(const std::set<uint32_t>& modules) {
   }
 }
 
+void PluginWindow::hover(int x, int y) {
+  if (Rml::Context* context = this->implementation->context) {
+    context->ProcessMouseMove(x, y, 0);
+    this->implementation->isDirty = true;
+  }
+}
+
 void PluginWindow::rightClick(int x, int y) {
   if (Rml::Context* context = this->implementation->context) {
     context->ProcessMouseMove(x, y, 0);

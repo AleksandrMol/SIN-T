@@ -2,6 +2,7 @@
 
 #include <RmlUi/Core.h>
 
+#include <array>
 #include <span>
 #include <vector>
 
@@ -78,6 +79,6 @@ class MeshBuilder {
 /**
  * Один цвет вместо таблицы для addRing и addConvexPolygon
  */
-inline std::span<const Rml::Colourb> single(const Rml::Colourb& color) {
-  return { &color, 1 };
+inline std::array<Rml::Colourb, 1> single(Rml::Colourb color) {
+  return { color };
 }

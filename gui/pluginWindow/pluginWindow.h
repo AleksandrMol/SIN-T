@@ -79,6 +79,7 @@ class PluginWindow {
      * ПКМ в точке окна, в пикселях экрана: кадр с меню по месту без DAW (D-117)
      */
     void rightClick(int x, int y);
+    void hover(int x, int y);
 
   private:
     struct Implementation;
