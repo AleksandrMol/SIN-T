@@ -12,11 +12,14 @@
 
 #include "../engine/defaultPreset/defaultPreset.h"
 #include "../engine/engine/engine.h"
+#include "../engine/filter/filterProcessor.h"
+#include "../engine/lfo/lfoShape.h"
 #include "../engine/moduleCatalog/moduleCatalog.h"
 #include "../engine/oscillator/oscillator.h"
 #include "../engine/preset/preset.h"
 #include "../engine/synthModel/synthModel.h"
 #include "./allocationCounter.h"
+#include "./lfoTime.h"
 
 namespace {
   constexpr float SAMPLE_RATE = 48000.0f;
@@ -929,6 +932,38 @@ TEST_CASE_FIXTURE(PolyFixture, "Несколько генераторов одн
 
   // Первому генератору хватает одного голоса, второй держит оба: лимиты независимы
   checkClose(this->run(2000), sum(limitedOnly.run(2000), roomyOnly.run(2000)));
+}
+
+TEST_CASE("Меандр на Res не даёт лишнего пика на срезе LP и HP 6 дБ/окт (D-113)") {
+  for (const FILTER_TYPE type : { FILTER_TYPE::LOW_PASS, FILTER_TYPE::HIGH_PASS }) {
+    CAPTURE((int)type);
+    PolyFixture fixture;
+    const ModuleId osc = fixture.add("oscillator");
+    const ModuleId filter = fixture.add("filter");
+    const ModuleId lfo = fixture.add("lfo");
+
+    fixture.set(osc, "wave", (float)WAVE_TYPE::SIN);
+    fixture.set(osc, "level", 1.0f);
+    fixture.set(osc, "rand", 0.0f);
+    fixture.set(filter, "filterType", (float)type);
+    fixture.set(filter, "slope", 0.0f);
+    fixture.set(filter, "cutoff", 440.0f);
+    fixture.set(filter, "res", 50.0f);
+    fixture.set(lfo, "wave", (float)LFO_WAVE::SQUARE);
+    fixture.set(lfo, "rate", lfoRate(2.0f));
+    fixture.connect(osc, filter);
+    fixture.connect(filter, fixture.model->getOutputId());
+    REQUIRE(fixture.model->apply(AddRoute{ { { lfo, "out" }, { filter, "res" }, 0.5f } }).has_value());
+    fixture.apply();
+
+    // За период LFO (2 Гц) резонанс успевает выйти на максимум Q = 20 и упасть до нуля
+    const uint32_t frames = (uint32_t)SAMPLE_RATE / 2;
+    fixture.engine.reset();
+    const Samples samples = fixture.run(frames, 128);
+    CHECK(peak(samples) == doctest::Approx(20.0f).epsilon(0.01));
+    fixture.engine.reset();
+    CHECK(samples == fixture.run(frames, 7));
+  }
 }
 
 TEST_CASE_FIXTURE(PolyFixture, "Сумма голосов идёт дальше по главному графу") {

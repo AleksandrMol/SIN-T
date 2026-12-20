@@ -317,8 +317,13 @@ void FilterProcessor::process(const ProcessChunk& chunk) {
     : getButterworthDamping(order, stageCount - 1);
   const ParameterRamp resonantDamping = { toResonantDamping(resonantBase, res.start), toResonantDamping(resonantBase, res.end) };
 
-  const ParameterRamp bellAmount = hasBell
-    ? ParameterRamp{ toBellAmount(res.start), toBellAmount(res.end) }
+  // Вес подъёма растёт с Res, а затухание k падает. Интерполируем их произведение,
+  // иначе при быстром переходе оно может превысить оба крайних значения.
+  const ParameterRamp bellBandGain = hasBell
+    ? ParameterRamp{
+        toBellAmount(res.start) * resonantDamping.start,
+        toBellAmount(res.end) * resonantDamping.end,
+      }
     : ParameterRamp{ 0.0f, 0.0f };
 
   std::array<float, MAX_FILTER_ORDER> fixedDamping{};
@@ -343,7 +348,7 @@ void FilterProcessor::process(const ProcessChunk& chunk) {
     const float legacyAlpha = isLegacy ? chunk.at(alpha, frame) : 0.0f;
     const float onePoleCoefficient = hasOnePole ? OnePole::getCoefficient(g) : 0.0f;
     const SvfCoefficients bell = hasBell ? Svf::getCoefficients(g, kRes) : SvfCoefficients{};
-    const float bellGain = hasBell ? chunk.at(bellAmount, frame) : 0.0f;
+    const float bellGain = hasBell ? chunk.at(bellBandGain, frame) : 0.0f;
 
     for (uint32_t index = 0; index < 2; index++) {
       Channel& channel = this->channels[index];
@@ -358,10 +363,10 @@ void FilterProcessor::process(const ProcessChunk& chunk) {
         value = type == FILTER_TYPE::HIGH_PASS ? value - low : low;
       }
 
-      // Подъём на срезе: нормированная полоса, умноженная на bellGain. Звено 0 у порядка 1 больше ни для чего не нужно
+      // Нормировка полосы на k уже учтена в bellGain
       if (hasBell) {
         const SvfOutput out = channel.stages[0].process(value, bell);
-        value += bellGain * bell.k * out.band;
+        value += bellGain * out.band;
       }
 
       for (uint32_t stage = 0; stage < stageCount; stage++) {
