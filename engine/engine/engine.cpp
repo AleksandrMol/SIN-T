@@ -129,8 +129,6 @@ void Engine::replaceModel(const SynthModel& model) {
   ExecutionPlan* next = this->buildPlan(model);
 
   next->isReplacement = true;
-  next->fadeChunks = this->countFadeChunks();
-  next->fadeChunksLeft = next->fadeChunks + 1;
 
   this->exchange.publish(next);
 }
@@ -348,8 +346,10 @@ void Engine::writePlanIdleReadouts() const {
 void Engine::startReplacement(ExecutionPlan* next) {
   if (this->plan && !isSilent(*this->plan->main.output)) {
     this->outgoing = this->plan;
-  } else {
-    next->fadeChunksLeft = 0;
+    // Правка может унаследовать замену без локальных переходов. Для звучащего
+    // выхода запускаем общий переход, при тишине оставляем только локальные.
+    next->fadeChunks = this->countFadeChunks();
+    next->fadeChunksLeft = next->fadeChunks + 1;
   }
 
   for (const PlanGenerator& generator : next->generators) {

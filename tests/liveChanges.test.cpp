@@ -991,6 +991,52 @@ TEST_CASE("Живой режим: на тишине замена проходи�
   CHECK(fixture.run(64)[0] == DC_LEVEL);
 }
 
+TEST_CASE("Живой режим: после вытеснения пресета слышны обе правки") {
+  for (bool silent : { false, true }) {
+    for (bool localFade : { false, true }) {
+      CAPTURE(silent);
+      CAPTURE(localFade);
+      LiveFixture fixture;
+      const ModuleId dc = fixture.add("live.dc");
+
+      if (!silent) {
+        fixture.connect(dc, fixture.output());
+      }
+
+      fixture.start();
+      CHECK(fixture.runAndUpdate().back() == (silent ? 0.0f : DC_LEVEL));
+
+      fixture.set(dc, "level", 0.25f);
+      if (localFade && !silent) {
+        fixture.disconnect(dc, fixture.output());
+      } else if (!localFade && silent) {
+        fixture.connect(dc, fixture.output());
+      }
+
+      fixture.engine.replaceModel(*fixture.model);
+      if (localFade) {
+        fixture.connect(dc, fixture.output());
+      } else {
+        fixture.add("lfo");
+      }
+
+      fixture.edit();
+      const Samples samples = fixture.runAndUpdate();
+
+      CHECK(samples.back() == doctest::Approx(0.25f));
+      if (silent && !localFade) {
+        CHECK(samples[1] == doctest::Approx(0.25f)); // samples[0] ещё от старого плана
+      } else {
+        CHECK(findMaxStep(samples) < MAX_STEP * 2.0f);
+      }
+
+      fixture.connect(fixture.add("live.dc"), fixture.output());
+      fixture.edit();
+      CHECK(fixture.runAndUpdate().back() == doctest::Approx(0.75f));
+    }
+  }
+}
+
 TEST_CASE("Живой режим: правка до того, как аудиопоток забрал замену, не теряет её признак") {
   DcFixture fixture;
   SynthModel next = *fixture.model;
