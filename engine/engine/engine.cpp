@@ -360,6 +360,8 @@ void Engine::startReplacement(ExecutionPlan* next) {
   this->isPlanNew = true;
   this->writePlanIdleReadouts();
   this->startMainModulation();
+  // Пока замена ждала границы сетки или конца затухания, хост мог изменить её параметры.
+  this->readParameterRequests();
   this->exchange.release((this->outgoing ? this->outgoing : next)->generation);
 }
 
@@ -475,14 +477,14 @@ void Engine::setTempo(float tempo) {
   this->tempo = tempo > 0.0f ? tempo : DEFAULT_TEMPO;
 }
 
-BaseValue* Engine::findBase(ModuleId module, uint32_t parameter) {
-  if (!this->plan) {
+BaseValue* Engine::findBase(const ExecutionPlan* source, ModuleId module, uint32_t parameter) {
+  if (!source) {
     return nullptr;
   }
 
-  const auto values = this->plan->bases.find(module);
+  const auto values = source->bases.find(module);
 
-  if (values == this->plan->bases.end() || parameter >= values->second.size()) {
+  if (values == source->bases.end() || parameter >= values->second.size()) {
     return nullptr;
   }
 
@@ -496,20 +498,28 @@ void Engine::setBase(BaseValue& base, float normalized) {
 }
 
 void Engine::setParameter(ModuleId module, uint32_t parameter, float value) {
-  if (BaseValue* base = this->findBase(module, parameter)) {
+  if (BaseValue* base = findBase(this->plan, module, parameter)) {
     this->setBase(*base, toNormalized(*base->descriptor, value));
   }
 }
 
 void Engine::setSlot(uint32_t slot, float normalized) {
-  if (!this->plan || slot >= this->plan->slotTargets.size()) {
+  const ExecutionPlan* replacement = this->exchange.pendingReplacement();
+  const ExecutionPlan* source = replacement ? replacement : this->plan;
+
+  if (!source || slot >= source->slotTargets.size()) {
     return;
   }
 
-  const SlotTarget& target = this->plan->slotTargets[slot];
+  const SlotTarget& target = source->slotTargets[slot];
 
-  if (BaseValue* base = this->findBase(target.module, target.parameter)) {
-    this->setBase(*base, normalized);
+  if (BaseValue* base = findBase(source, target.module, target.parameter)) {
+    if (replacement) {
+      // Сглаживание начнётся вместе с новым планом. Старый пресет доигрывает со своими значениями.
+      base->requested.store(normalized, std::memory_order_relaxed);
+    } else {
+      this->setBase(*base, normalized);
+    }
   }
 }
 

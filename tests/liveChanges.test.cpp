@@ -1424,6 +1424,7 @@ namespace {
     while (isRunning) {
       const auto key = (int16_t)(48 + random() % 24);
 
+      engine.setSlot(0, (float)(result.blocks % 2));
       engine.process(left.data(), right.data(), (uint32_t)left.size());
 
       if (random() % 3 == 0) {
@@ -1453,6 +1454,7 @@ TEST_CASE("Живой режим: правки с главного потока 
   auto preset = createDefaultModel(&fixture.registry);
 
   REQUIRE(preset.has_value());
+  fixture.engine.setSlotTargets({ { MACROS_MODULE_ID, 0 } });
   fixture.model = std::make_unique<SynthModel>(*preset);
   fixture.start();
 

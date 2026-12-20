@@ -41,6 +41,12 @@ ExecutionPlan* PlanExchange::take() {
   return this->pending.exchange(nullptr, std::memory_order_acq_rel);
 }
 
+const ExecutionPlan* PlanExchange::pendingReplacement() const {
+  const ExecutionPlan* waiting = this->pending.load(std::memory_order_acquire);
+
+  return waiting && waiting->isReplacement ? waiting : nullptr;
+}
+
 void PlanExchange::release(uint64_t generation) {
   this->released.store(generation, std::memory_order_release);
 }

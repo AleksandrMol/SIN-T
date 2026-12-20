@@ -973,6 +973,56 @@ TEST_CASE("Плагин не падает и не меняет значения 
   }
 }
 
+TEST_CASE("Макрос: автоматизация до принятия пресета доходит до нового плана") {
+  ParamsFixture fixture;
+  const auto on = makeNote(CLAP_EVENT_NOTE_ON, KEY_A4);
+  const auto full = makeValue(0, 1.0);
+  const std::string preset = buildMacroPreset();
+  bool noteStarted = false;
+
+  fixture.start();
+  fixture.process(128);
+
+  SUBCASE("Активный flush") {
+    REQUIRE(fixture.load(preset));
+    fixture.flush({ &full.header });
+  }
+
+  SUBCASE("Первый сэмпл блока перед нотой") {
+    REQUIRE(fixture.load(preset));
+    fixture.process(64, { &full.header, &on.header });
+    noteStarted = true;
+  }
+
+  SUBCASE("До границы сетки и на самой границе побеждает последнее событие") {
+    fixture.process(7);
+    REQUIRE(fixture.load(preset));
+    const auto half = makeValue(0, 0.5);
+    const auto last = makeValue(0, 1.0, 25);
+
+    fixture.process(64, { &half.header, &last.header });
+  }
+
+  SUBCASE("Вторая замена ждёт окончания первой") {
+    fixture.process(2048, { &on.header });
+    REQUIRE(peak(fixture.process(64)) > 0.0f);
+    REQUIRE(fixture.load(buildTwoOscillatorPreset()));
+    fixture.process(64);
+    REQUIRE(fixture.load(preset));
+    fixture.process(64, { &full.header });
+  }
+
+  fixture.mainThread();
+  CHECK(fixture.value(0) == 1.0);
+  fixture.process(SMOOTHING_FRAMES * 3);
+  fixture.mainThread();
+  if (!noteStarted) {
+    fixture.process(64, { &on.header });
+  }
+
+  CHECK(peak(fixture.process(4096)) == doctest::Approx(0.5f).epsilon(0.01));
+}
+
 TEST_CASE("Макрос: значение хоста через матрицу управляет громкостью (D-011, D-055)") {
   ParamsFixture fixture;
 

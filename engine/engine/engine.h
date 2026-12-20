@@ -22,7 +22,7 @@ constexpr float DEFAULT_TEMPO = 120.0f;
  * Модуляция считается раз на шаг сетки, сразу на весь шаг и перед звуком (D-008, D-009).
  *
  * Потоки. Модель и сборка планов живут на главном потоке, он же освобождает всю память.
- * Аудиопоток читает только текущий план и забирает новый на границе сетки (D-023, D-053).
+ * Аудиопоток получает адреса слотов ожидающей замены сразу, а забирает план на границе сетки (D-023, D-053).
  * Пока включён живой режим (setLive), process может идти параллельно с applyModel и replaceModel
  */
 class Engine {
@@ -184,7 +184,7 @@ class Engine {
     void startReplacement(ExecutionPlan* next);
     void finishReplacement();
     void readParameterRequests();
-    BaseValue* findBase(ModuleId module, uint32_t parameter);
+    static BaseValue* findBase(const ExecutionPlan* source, ModuleId module, uint32_t parameter);
     void setBase(BaseValue& base, float normalized);
     void smoothBase(BaseValue& base, float target);
     VoiceContext makeContext() const;
