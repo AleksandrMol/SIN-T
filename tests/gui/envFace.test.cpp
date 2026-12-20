@@ -255,18 +255,35 @@ TEST_CASE_FIXTURE(EnvFixture, "Хост видит жесты: у узла сп�
 
   const Rml::Vector2f from = this->handle(ENV_HANDLE::DECAY);
 
-  this->dragTo(from, from + Rml::Vector2f(10.0f, 10.0f));
+  this->moveMouse(from);
+  this->press();
+  this->moveMouse(from + Rml::Vector2f(18.0f, 30.0f));
 
-  int begins = 0;
-  int ends = 0;
+  const auto started = this->drainHostEvents();
 
-  for (const SentEvent& event : this->drainHostEvents()) {
-    begins += event.type == CLAP_EVENT_PARAM_GESTURE_BEGIN;
-    ends += event.type == CLAP_EVENT_PARAM_GESTURE_END;
+  SUBCASE("Отпускание узла перед закрытием редактора") {
+    this->release();
+    this->view.reset();
   }
 
-  CHECK(begins == 2);
-  CHECK(ends == 2);
+  SUBCASE("Закрытие редактора во время движения узла") {
+    this->view.reset();
+  }
+
+  const auto finished = this->drainHostEvents();
+
+  for (const char* key : { "decay", "sustain" }) {
+    const clap_id slot = *this->instance->slots.findSlot(this->env, key);
+
+    CHECK(std::ranges::count_if(started, [slot](const SentEvent& event) {
+      return event.slot == slot && event.type == CLAP_EVENT_PARAM_GESTURE_BEGIN;
+    }) == 1);
+    CHECK(std::ranges::count_if(finished, [slot](const SentEvent& event) {
+      return event.slot == slot && event.type == CLAP_EVENT_PARAM_GESTURE_END;
+    }) == 1);
+  }
+
+  CHECK(this->instance->stepDepth == 0);
 }
 
 TEST_CASE_FIXTURE(EnvFixture, "Мимо ручек экран не тянется и блок не едет, ручка под мышью подсвечена") {

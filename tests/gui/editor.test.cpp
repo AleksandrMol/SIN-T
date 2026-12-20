@@ -149,8 +149,22 @@ TEST_CASE_FIXTURE(EditorFixture, "Движение ручки вверх уве�
   CHECK(started[1].type == CLAP_EVENT_PARAM_VALUE);
   CHECK(started[1].slot == slot);
 
-  this->moveMouse(start + Rml::Vector2f(0.0f, -60.0f));
-  this->release();
+  SUBCASE("Закрытие редактора вместо отпускания ручки") {
+    this->view.reset();
+
+    const auto events = this->drainHostEvents();
+
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].type == CLAP_EVENT_PARAM_GESTURE_END);
+    CHECK(events[0].slot == slot);
+    CHECK(this->instance->stepDepth == 0);
+    return;
+  }
+
+  SUBCASE("Отпускание ручки") {
+    this->moveMouse(start + Rml::Vector2f(0.0f, -60.0f));
+    this->release();
+  }
 
   const std::vector<SentEvent> finished = this->drainHostEvents();
 
@@ -307,6 +321,29 @@ TEST_CASE_FIXTURE(EditorFixture, "Средняя кнопка двигает х�
   // После отпускания движение мыши холст не двигает
   this->moveMouse(start);
   CHECK(this->offset(block).x == doctest::Approx(before.x + 60.0f));
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Закрытие редактора во время переноса блока не записывает позицию") {
+  const ModuleId output = this->model().getOutputId();
+  this->apply(SetModulePosition{ output, { 400.0f, 200.0f } });
+
+  Rml::Element* block = this->block(output);
+  const Rml::Vector2f before = this->offset(block);
+  const Rml::Vector2f title = this->center(block->QuerySelector(".block-title"));
+
+  this->moveMouse(title);
+  this->press();
+  this->moveMouse(title + Rml::Vector2f(-40.0f, 20.0f));
+  REQUIRE(this->offset(block) != before);
+
+  this->view.reset();
+
+  const auto position = this->model().findModule(output)->position;
+
+  REQUIRE(position.has_value());
+  CHECK(position->x == 400.0f);
+  CHECK(position->y == 200.0f);
+  CHECK(this->instance->stepDepth == 0);
 }
 
 TEST_CASE_FIXTURE(EditorFixture, "Space+ЛКМ двигает холст с блока, без Space блок снова переносится (D-117)") {

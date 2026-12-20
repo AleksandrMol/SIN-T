@@ -73,6 +73,8 @@ EditorView::EditorView(Rml::ElementDocument* document, EditorBackend& backend, s
 }
 
 EditorView::~EditorView() {
+  this->endDrag(false);
+
   for (const Rml::EventId id : LISTENED_EVENTS) {
     this->document->RemoveEventListener(id, this);
   }
