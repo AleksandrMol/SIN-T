@@ -28,6 +28,10 @@ uint64_t PluginEditorBackend::getRevision() {
   return this->instance->modelRevision;
 }
 
+void PluginEditorBackend::setBeforeStateReplace(std::function<void()> callback) {
+  this->instance->beforeStateReplace = std::move(callback);
+}
+
 const ModuleRegistry& PluginEditorBackend::getRegistry() {
   return this->instance->registry;
 }

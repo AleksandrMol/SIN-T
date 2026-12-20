@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -63,6 +64,7 @@ struct MyPluginInstance {
   Engine engine;
   std::atomic<float> hostTempo = DEFAULT_TEMPO; // Темп из последнего process: по нему переводится время при смене BPM/ms (D-141)
 
+  std::function<void()> beforeStateReplace; // Только на главном потоке, пока открыт редактор
   struct PluginEditor* editor; // Окно редактора. Пусто, пока хост его не создал
 };
 

@@ -13,6 +13,7 @@ class PluginEditorBackend final : public EditorBackend {
 
     const SynthModel& getModel() override;
     uint64_t getRevision() override;
+    void setBeforeStateReplace(std::function<void()> callback) override;
     const ModuleRegistry& getRegistry() override;
     CommandResult apply(const Command& command) override;
     void beginGesture(ModuleId module, const std::string& parameter) override;

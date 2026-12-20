@@ -297,3 +297,84 @@ TEST_CASE_FIXTURE(UndoFixture, "Закрытое посреди перетаск
   CHECK(this->instance->stepDepth == 0);
   CHECK(my_plug_undo(this->instance));
 }
+
+TEST_CASE_FIXTURE(UndoFixture, "Загрузка состояния прерывает жест до смены слотов даже при прежней схеме") {
+  this->openGenerator();
+
+  const ModuleId filter = this->findModule("filter");
+  const auto slot = *this->instance->slots.findSlot(filter, "cutoff");
+  const auto other = *this->instance->slots.findSlot(filter, "res");
+  const float before = this->value(filter, "cutoff");
+  const auto start = this->center(this->knob(filter, "cutoff"));
+  MemoryStream stream;
+  clap_id loadedSlot = slot;
+
+  SUBCASE("Прежние слоты") {
+    auto output = stream.output();
+
+    REQUIRE(this->state()->save(this->plugin, &output));
+  }
+
+  SUBCASE("Cutoff и Resonance поменялись слотами") {
+    auto bindings = this->instance->slots.getPoolBindings();
+    SlotTable slots;
+
+    std::swap(bindings.at(slot), bindings.at(other));
+    loadedSlot = other;
+
+    for (const auto& [id, binding] : bindings) {
+      REQUIRE(slots.restore(id, binding));
+    }
+
+    slots.sync(this->model());
+    stream.text = saveSession(this->model(), slots, "");
+  }
+
+  this->drainHostEvents();
+  this->moveMouse(start);
+  this->press();
+  this->moveMouse(start + Rml::Vector2f(0.0f, -30.0f));
+  this->moveMouse(start + Rml::Vector2f(0.0f, -50.0f));
+  REQUIRE(this->value(filter, "cutoff") != before);
+
+  const auto started = this->drainHostEvents();
+
+  REQUIRE(started.size() == 2);
+  REQUIRE(started[0].type == CLAP_EVENT_PARAM_GESTURE_BEGIN);
+  REQUIRE(started[0].slot == slot);
+
+  auto input = stream.input();
+
+  REQUIRE(this->state()->load(this->plugin, &input));
+  CHECK(this->instance->stepDepth == 0);
+  CHECK(this->instance->slots.findSlot(filter, "cutoff") == loadedSlot);
+
+  const auto ended = this->drainHostEvents();
+
+  REQUIRE(ended.size() == 1);
+  CHECK(ended[0].type == CLAP_EVENT_PARAM_GESTURE_END);
+  CHECK(ended[0].slot == slot);
+
+  this->frame();
+  REQUIRE(this->value(filter, "cutoff") == before);
+  this->moveMouse(start + Rml::Vector2f(0.0f, -51.0f));
+  this->release();
+
+  CHECK(this->value(filter, "cutoff") == before);
+  CHECK(this->drainHostEvents().empty());
+  CHECK(this->undoCount() == 0);
+  CHECK_FALSE(my_plug_redo(this->instance));
+
+  this->dragTo(start, start + Rml::Vector2f(0.0f, -20.0f));
+  CHECK(this->value(filter, "cutoff") > before);
+  CHECK(this->undoCount() == 1);
+
+  const auto next = this->drainHostEvents();
+
+  REQUIRE(next.size() == 3);
+  CHECK(next.front().type == CLAP_EVENT_PARAM_GESTURE_BEGIN);
+  CHECK(next.back().type == CLAP_EVENT_PARAM_GESTURE_END);
+  for (const SentEvent& event : next) {
+    CHECK(event.slot == loadedSlot);
+  }
+}

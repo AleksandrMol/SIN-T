@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -32,6 +33,12 @@ class EditorBackend {
      * Растёт с каждым изменением модели, откуда бы оно ни пришло: от редактора, хоста или проекта
      */
     virtual uint64_t getRevision() = 0;
+
+    /**
+     * Перед заменой состояния хостом редактор завершает жесты по прежним адресам.
+     * Пустая функция снимает подписку при закрытии редактора
+     */
+    virtual void setBeforeStateReplace(std::function<void()> callback) = 0;
 
     virtual const ModuleRegistry& getRegistry() = 0;
     virtual CommandResult apply(const Command& command) = 0;

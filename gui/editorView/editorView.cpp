@@ -70,9 +70,14 @@ EditorView::EditorView(Rml::ElementDocument* document, EditorBackend& backend, s
   // Поле ввода забирает Enter себе, поэтому клавиши слушаются до него, как с capture в DOM
   document->AddEventListener(Rml::EventId::Keydown, this, true);
   document->AddEventListener(Rml::EventId::Keyup, this, true);
+
+  this->backend.setBeforeStateReplace([this] {
+    this->endDrag(false);
+  });
 }
 
 EditorView::~EditorView() {
+  this->backend.setBeforeStateReplace({});
   this->endDrag(false);
 
   for (const Rml::EventId id : LISTENED_EVENTS) {

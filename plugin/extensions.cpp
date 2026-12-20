@@ -142,6 +142,11 @@ bool my_plug_state_load(const clap_plugin_t *plugin, const clap_istream_t *strea
     return true;
   }
 
+  // После замены слотов конец жеста мог бы уйти на другой clap_id ещё до следующего кадра
+  if (instance->beforeStateReplace) {
+    instance->beforeStateReplace();
+  }
+
   my_plug_replace_state(instance, std::move(*loaded));
   my_plug_reset_history(instance);
 
