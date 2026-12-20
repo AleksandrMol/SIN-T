@@ -39,7 +39,8 @@ class PresetLibrary {
     std::expected<std::string, std::string> read(const std::string& name) const;
 
     /**
-     * Записывает пресет целиком или никак: сбой посреди записи не портит старый файл
+     * Записывает пресет целиком или никак. При одновременном CREATE с одним именем
+     * только один экземпляр может опубликовать свой файл (D-059).
      */
     std::expected<void, std::string> write(const std::string& name, std::string_view text, PRESET_WRITE mode) const;
 

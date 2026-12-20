@@ -1,10 +1,13 @@
 #include <doctest/doctest.h>
 
+#include <barrier>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "../engine/presetLibrary/presetLibrary.h"
@@ -59,6 +62,49 @@ TEST_CASE_FIXTURE(LibraryFixture, "Пресет не перезаписывае�
   CHECK(*this->library.read("a") == "новый");
 }
 
+TEST_CASE_FIXTURE(LibraryFixture, "Сохранение не трогает временный файл другого экземпляра") {
+  std::filesystem::create_directories(this->directory);
+  const auto temporary = this->directory / "a.sintpreset.tmp";
+  std::ofstream(temporary) << "чужие данные";
+
+  REQUIRE(this->library.write("a", "первый", PRESET_WRITE::CREATE).has_value());
+  REQUIRE(this->library.write("a", "второй", PRESET_WRITE::OVERWRITE).has_value());
+  CHECK(readTextFile(temporary) == "чужие данные");
+  CHECK(this->library.read("a") == "второй");
+}
+
+TEST_CASE_FIXTURE(LibraryFixture, "При одновременном создании сохраняется пресет единственного победителя (D-059)") {
+  std::filesystem::create_directories(this->directory);
+  const PresetLibrary other(this->directory);
+  const std::string firstText(1024 * 1024, 'A');
+  const std::string secondText = "B";
+
+  constexpr int ATTEMPTS = 8;
+
+  for (int attempt = 0; attempt < ATTEMPTS; ++attempt) {
+    CAPTURE(attempt);
+    const std::string name = std::to_string(attempt);
+    std::barrier start(2);
+    bool firstCreated = false;
+    std::thread writer([&] {
+      start.arrive_and_wait();
+      firstCreated = this->library.write(name, firstText, PRESET_WRITE::CREATE).has_value();
+    });
+
+    start.arrive_and_wait();
+    const bool secondCreated = other.write(name, secondText, PRESET_WRITE::CREATE).has_value();
+    writer.join();
+
+    REQUIRE(firstCreated != secondCreated);
+    const auto saved = this->library.read(name);
+    REQUIRE(saved.has_value());
+    const bool matchesWinner = *saved == (firstCreated ? firstText : secondText);
+    CHECK(matchesWinner);
+  }
+
+  CHECK(std::ranges::distance(std::filesystem::directory_iterator(this->directory)) == ATTEMPTS);
+}
+
 TEST_CASE_FIXTURE(LibraryFixture, "После записи не остаётся временных файлов") {
   REQUIRE(this->library.write("a", "текст", PRESET_WRITE::CREATE).has_value());
 
@@ -89,6 +135,16 @@ TEST_CASE_FIXTURE(LibraryFixture, "Запись в недоступное мес
 }
 
 #ifndef _WIN32
+TEST_CASE_FIXTURE(LibraryFixture, "CREATE сохраняет занятое имя даже у ссылки без целевого файла") {
+  std::filesystem::create_directories(this->directory);
+  const auto path = this->directory / "a.sintpreset";
+  std::filesystem::create_symlink("missing", path);
+
+  CHECK_FALSE(this->library.write("a", "текст", PRESET_WRITE::CREATE).has_value());
+  CHECK(std::filesystem::is_symlink(path));
+  CHECK(std::ranges::distance(std::filesystem::directory_iterator(this->directory)) == 1);
+}
+
 TEST_CASE("Папка пресетов строится от домашней папки, а не от XDG (D-020)") {
   const std::string home = std::getenv("HOME") ? std::getenv("HOME") : "";
 
