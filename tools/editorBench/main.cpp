@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  auto* instance = (MyPluginInstance*)plugin;
+  auto* instance = my_plugin_instance(plugin);
   const LargePatch patch = buildLargePatch(instance, blocks, routes);
 
   PluginEditorBackend backend(instance);

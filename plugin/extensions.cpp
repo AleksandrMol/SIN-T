@@ -72,7 +72,7 @@ extern const clap_plugin_note_ports_t s_my_plug_note_ports = {
 // //////////////////
 
 uint32_t my_plug_latency_get(const clap_plugin_t *plugin) {
-  MyPluginInstance* instance = (MyPluginInstance*)plugin;
+  MyPluginInstance* instance = my_plugin_instance(plugin);
   return instance->latency;
 }
 
@@ -85,7 +85,7 @@ extern const clap_plugin_latency_t s_my_plug_latency = {
 // ////////////////
 
 bool my_plug_state_save(const clap_plugin_t *plugin, const clap_ostream_t *stream) {
-  MyPluginInstance* instance = (MyPluginInstance*)plugin;
+  MyPluginInstance* instance = my_plugin_instance(plugin);
 
   // Автоматизация могла ещё не дойти до модели
   my_plug_sync_slot_values(instance);
@@ -108,7 +108,7 @@ bool my_plug_state_save(const clap_plugin_t *plugin, const clap_ostream_t *strea
 }
 
 bool my_plug_state_load(const clap_plugin_t *plugin, const clap_istream_t *stream) {
-  MyPluginInstance* instance = (MyPluginInstance*)plugin;
+  MyPluginInstance* instance = my_plugin_instance(plugin);
 
   std::string text;
   char chunk[4096];
@@ -177,7 +177,7 @@ bool my_plug_preset_load_from_location(
   const char *location,
   const char *load_key
 ) {
-  MyPluginInstance* instance = (MyPluginInstance*)plugin;
+  MyPluginInstance* instance = my_plugin_instance(plugin);
 
   // Пресеты лежат отдельными файлами, встроенных в плагин хост не видит (D-059)
   if (location_kind != CLAP_PRESET_DISCOVERY_LOCATION_FILE || !location) {

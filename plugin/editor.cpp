@@ -41,7 +41,7 @@ namespace {
   }
 
   bool gui_create(const clap_plugin_t *plugin, const char *api, bool is_floating) {
-    MyPluginInstance* instance = (MyPluginInstance*)plugin;
+    MyPluginInstance* instance = my_plugin_instance(plugin);
 
     if (!gui_is_api_supported(plugin, api, is_floating) || instance->editor) {
       return false;
@@ -65,17 +65,17 @@ namespace {
   }
 
   void gui_destroy(const clap_plugin_t *plugin) {
-    my_plugin_destroy_editor((MyPluginInstance*)plugin);
+    my_plugin_destroy_editor(my_plugin_instance(plugin));
   }
 
   bool gui_set_scale(const clap_plugin_t *plugin, double scale) {
-    ((MyPluginInstance*)plugin)->editor->window.setScale(scale);
+    my_plugin_instance(plugin)->editor->window.setScale(scale);
 
     return true;
   }
 
   bool gui_get_size(const clap_plugin_t *plugin, uint32_t *width, uint32_t *height) {
-    const PluginWindow& window = ((MyPluginInstance*)plugin)->editor->window;
+    const PluginWindow& window = my_plugin_instance(plugin)->editor->window;
 
     *width = window.getWidth();
     *height = window.getHeight();
@@ -105,11 +105,11 @@ namespace {
   }
 
   bool gui_set_size(const clap_plugin_t *plugin, uint32_t width, uint32_t height) {
-    return ((MyPluginInstance*)plugin)->editor->window.setSize(width, height);
+    return my_plugin_instance(plugin)->editor->window.setSize(width, height);
   }
 
   bool gui_set_parent(const clap_plugin_t *plugin, const clap_window_t *window) {
-    MyPluginInstance* instance = (MyPluginInstance*)plugin;
+    MyPluginInstance* instance = my_plugin_instance(plugin);
 
 #ifdef _WIN32
     const uintptr_t parent = (uintptr_t)window->win32;
@@ -137,15 +137,15 @@ namespace {
   void gui_suggest_title(const clap_plugin_t *plugin, const char *title) {}
 
   bool gui_show(const clap_plugin_t *plugin) {
-    return ((MyPluginInstance*)plugin)->editor->window.show();
+    return my_plugin_instance(plugin)->editor->window.show();
   }
 
   bool gui_hide(const clap_plugin_t *plugin) {
-    return ((MyPluginInstance*)plugin)->editor->window.hide();
+    return my_plugin_instance(plugin)->editor->window.hide();
   }
 
   void timer_on_timer(const clap_plugin_t *plugin, clap_id timer_id) {
-    MyPluginInstance* instance = (MyPluginInstance*)plugin;
+    MyPluginInstance* instance = my_plugin_instance(plugin);
 
     if (instance->editor && instance->editor->timerId == timer_id) {
       instance->editor->window.tick();

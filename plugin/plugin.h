@@ -34,16 +34,13 @@ inline constexpr size_t UNDO_LIMIT = 100;
 
 // Объект плагина
 struct MyPluginInstance {
-  // Первым полем ВСЕГДА И ОБЯЗАТЕЛЬНО идёт стандартный плагин CLAP
-  clap_plugin plugin;
-
-  // Далее можно указывать любые свои собственные переменные
   const clap_host_t* host; // Указатель на DAW
   const clap_host_params_t* hostParams; // Расширения хоста, могут отсутствовать
   const clap_host_preset_load_t* hostPresetLoad;
   const clap_host_state_t* hostState;
   const clap_host_timer_support_t* hostTimer;
 
+  clap_plugin_t plugin; // Интерфейс для хоста. Обратная связь с владельцем через plugin_data
   uint32_t latency;
 
   float sample_rate; // Частота дискретизации
@@ -68,6 +65,13 @@ struct MyPluginInstance {
 
   struct PluginEditor* editor; // Окно редактора. Пусто, пока хост его не создал
 };
+
+/**
+ * Фабрика записывает адрес владельца в plugin_data до первого вызова init.
+ */
+inline MyPluginInstance* my_plugin_instance(const clap_plugin_t* plugin) {
+  return static_cast<MyPluginInstance*>(plugin->plugin_data);
+}
 
 // Методы CLAP
 bool my_plugin_init(const struct clap_plugin *plugin);

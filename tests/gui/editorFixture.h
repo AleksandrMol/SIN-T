@@ -97,7 +97,7 @@ struct EditorFixture {
     this->plugin = factory->create_plugin(factory, &this->host, factory->get_plugin_descriptor(factory, 0)->id);
     REQUIRE(this->plugin->init(this->plugin));
 
-    this->instance = (MyPluginInstance*)this->plugin;
+    this->instance = my_plugin_instance(this->plugin);
     this->backend = std::make_unique<PluginEditorBackend>(this->instance);
 
     acquireRmlRuntime();

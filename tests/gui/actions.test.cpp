@@ -383,7 +383,7 @@ TEST_CASE_FIXTURE(ActionsFixture, "Буфер общий для всех экз�
   REQUIRE(other->init(other));
 
   {
-    PluginEditorBackend otherBackend((MyPluginInstance*)other);
+    PluginEditorBackend otherBackend(my_plugin_instance(other));
 
     this->openGenerator();
     this->view->setFocused({ this->findInGraph("filter") });

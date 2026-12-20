@@ -32,7 +32,7 @@ clap_process_status my_plugin_process(
   const struct clap_plugin *plugin, 
   const clap_process_t *process
 ) {
-  MyPluginInstance* instance = (MyPluginInstance*)plugin;
+  MyPluginInstance* instance = my_plugin_instance(plugin);
   const ScopedFlushToZero flushToZero;
 
   if(!checkAudioOutputs(process)) {

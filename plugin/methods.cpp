@@ -9,7 +9,7 @@
 
 // Колбэк инициализации конкретного инстанса плагина
 bool my_plugin_init(const struct clap_plugin *plugin) {
-  MyPluginInstance* instance = (MyPluginInstance*)plugin;
+  MyPluginInstance* instance = my_plugin_instance(plugin);
 
   if (!addAllModules(instance->registry)) {
     return false;
@@ -41,7 +41,7 @@ bool my_plugin_init(const struct clap_plugin *plugin) {
 
 // Колбэк деинициализации (деструктор) — вызывается, когда плагин удаляют с дорожки
 void my_plugin_destroy(const struct clap_plugin *plugin) {
-  MyPluginInstance* instance = (MyPluginInstance*)plugin;
+  MyPluginInstance* instance = my_plugin_instance(plugin);
 
   // Хост обязан закрыть редактор сам, но окно не должно пережить плагин
   my_plugin_destroy_editor(instance);
@@ -57,7 +57,7 @@ bool my_plugin_activate(
   uint32_t min_frames_count,
   uint32_t max_frames_count
 ) {
-  MyPluginInstance* instance = (MyPluginInstance*)plugin;
+  MyPluginInstance* instance = my_plugin_instance(plugin);
 
   instance->sample_rate = (float)sample_rate; // Сохраняем частоту дискретизации
   instance->engine.prepare((float)sample_rate);
@@ -69,14 +69,14 @@ bool my_plugin_activate(
 }
 
 void my_plugin_deactivate(const struct clap_plugin *plugin) {
-  MyPluginInstance* instance = (MyPluginInstance*)plugin;
+  MyPluginInstance* instance = my_plugin_instance(plugin);
 
   instance->engine.setLive(false);
   instance->isActive = false;
 }
 
 void my_plug_reset(const struct clap_plugin *plugin) {
-  MyPluginInstance* instance = (MyPluginInstance*)plugin;
+  MyPluginInstance* instance = my_plugin_instance(plugin);
 
   instance->engine.reset();
 }
@@ -89,7 +89,7 @@ void my_plugin_stop_processing(const struct clap_plugin *plugin) {}
 
 // Вызывается в основном потоке (Main Thread) для фоновых задач плагина
 void my_plugin_on_main_thread(const struct clap_plugin *plugin) {
-  MyPluginInstance* instance = (MyPluginInstance*)plugin;
+  MyPluginInstance* instance = my_plugin_instance(plugin);
 
   my_plug_sync_slot_values(instance);
   instance->engine.update();

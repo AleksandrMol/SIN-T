@@ -42,7 +42,7 @@ namespace {
   }
 
   bool my_plug_params_get_info(const clap_plugin_t *plugin, uint32_t index, clap_param_info_t *info) {
-    MyPluginInstance* instance = (MyPluginInstance*)plugin;
+    MyPluginInstance* instance = my_plugin_instance(plugin);
 
     if (index >= SLOT_COUNT) {
       return false;
@@ -68,7 +68,7 @@ namespace {
   }
 
   bool my_plug_params_get_value(const clap_plugin_t *plugin, clap_id param_id, double *out_value) {
-    MyPluginInstance* instance = (MyPluginInstance*)plugin;
+    MyPluginInstance* instance = my_plugin_instance(plugin);
 
     if (param_id >= SLOT_COUNT) {
       return false;
@@ -90,7 +90,7 @@ namespace {
     char *out_buffer,
     uint32_t out_buffer_capacity
   ) {
-    MyPluginInstance* instance = (MyPluginInstance*)plugin;
+    MyPluginInstance* instance = my_plugin_instance(plugin);
 
     if (param_id >= SLOT_COUNT || out_buffer_capacity == 0) {
       return false;
@@ -112,7 +112,7 @@ namespace {
     const char *param_value_text,
     double *out_value
   ) {
-    MyPluginInstance* instance = (MyPluginInstance*)plugin;
+    MyPluginInstance* instance = my_plugin_instance(plugin);
 
     if (param_id >= SLOT_COUNT) {
       return false;
@@ -143,7 +143,7 @@ namespace {
    * Изменения без звука. На неактивном плагине process не будет, поэтому значения применяются сразу
    */
   void my_plug_params_flush(const clap_plugin_t *plugin, const clap_input_events_t *in, const clap_output_events_t *out) {
-    MyPluginInstance* instance = (MyPluginInstance*)plugin;
+    MyPluginInstance* instance = my_plugin_instance(plugin);
     const uint32_t eventCount = in->size(in);
 
     for (uint32_t index = 0; index < eventCount; index++) {

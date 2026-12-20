@@ -249,6 +249,9 @@ namespace {
       this->plugin = factory->create_plugin(factory, &this->host, factory->get_plugin_descriptor(factory, 0)->id);
 
       REQUIRE(this->plugin != nullptr);
+      REQUIRE(this->plugin->plugin_data != nullptr);
+      REQUIRE(&this->instance()->plugin == this->plugin);
+      REQUIRE(this->instance()->host == &this->host);
       REQUIRE(this->plugin->init(this->plugin));
 
       this->params = (const clap_plugin_params_t*)this->plugin->get_extension(this->plugin, CLAP_EXT_PARAMS);
@@ -284,7 +287,7 @@ namespace {
     }
 
     MyPluginInstance* instance() const {
-      return (MyPluginInstance*)this->plugin;
+      return my_plugin_instance(this->plugin);
     }
 
     const SynthModel& model() const {

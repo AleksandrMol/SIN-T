@@ -121,7 +121,7 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  auto* instance = (MyPluginInstance*)plugin;
+  auto* instance = my_plugin_instance(plugin);
 
   if (!presetPath.empty()) {
     std::ifstream file(presetPath, std::ios::binary);
