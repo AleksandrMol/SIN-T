@@ -147,8 +147,10 @@ bool my_plug_state_load(const clap_plugin_t *plugin, const clap_istream_t *strea
     instance->beforeStateReplace();
   }
 
+  instance->slotOutbox.reset();
   my_plug_replace_state(instance, std::move(*loaded));
   my_plug_reset_history(instance);
+  my_plug_request_host_events(instance);
 
   return true;
 }

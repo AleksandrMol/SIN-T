@@ -1598,6 +1598,81 @@ TEST_CASE("Ручка редактора меняет модель и звук, 
   CHECK(fixture.sentEvents.empty());
 }
 
+TEST_CASE("Замена состояния очищает исходящие события и закрывает только видимые хосту жесты") {
+  for (const bool active : { false, true }) {
+    for (const bool delivered : { false, true }) {
+      CAPTURE(active);
+      CAPTURE(delivered);
+
+      ParamsFixture fixture;
+      auto* instance = fixture.instance();
+      const ModuleId filter = fixture.findModule("filter");
+      const auto cutoff = *instance->slots.findSlot(filter, "cutoff");
+      const auto resonance = *instance->slots.findSlot(filter, "res");
+      auto bindings = instance->slots.getPoolBindings();
+      SlotTable slots;
+
+      std::swap(bindings.at(cutoff), bindings.at(resonance));
+
+      for (const auto& [id, binding] : bindings) {
+        REQUIRE(slots.restore(id, binding));
+      }
+
+      slots.sync(fixture.model());
+      const auto saved = saveSession(fixture.model(), slots, "");
+
+      if (active) {
+        fixture.start();
+      }
+
+      const auto send = [&] {
+        fixture.sentEvents.clear();
+
+        if (active) {
+          fixture.process(32);
+        } else {
+          fixture.flush({});
+        }
+      };
+
+      my_plug_begin_gesture(instance, filter, "cutoff");
+      fixture.apply(SetParameter{ filter, "cutoff", 200.0f });
+
+      if (delivered) {
+        send();
+        REQUIRE(fixture.sentEvents.size() == 2);
+        REQUIRE(fixture.sentEvents[0].type == CLAP_EVENT_PARAM_GESTURE_BEGIN);
+        REQUIRE(fixture.sentEvents[0].slot == cutoff);
+        fixture.apply(SetParameter{ filter, "cutoff", 300.0f });
+      } else {
+        my_plug_end_gesture(instance, filter, "cutoff");
+      }
+
+      REQUIRE(fixture.load(saved));
+      REQUIRE(instance->slots.findSlot(filter, "res") == cutoff);
+
+      if (delivered) {
+        my_plug_end_gesture(instance, filter, "cutoff");
+      }
+
+      send();
+
+      if (delivered) {
+        CHECK(fixture.sentEvents.size() == 1);
+        if (!fixture.sentEvents.empty()) {
+          CHECK(fixture.sentEvents[0].type == CLAP_EVENT_PARAM_GESTURE_END);
+          CHECK(fixture.sentEvents[0].slot == cutoff);
+        }
+      } else {
+        CHECK(fixture.sentEvents.empty());
+      }
+
+      send();
+      CHECK(fixture.sentEvents.empty());
+    }
+  }
+}
+
 TEST_CASE("Без работы звука события уходят через flush (D-067)") {
   ParamsFixture fixture;
   const ModuleId filter = fixture.findModule("filter");
@@ -2045,6 +2120,10 @@ TEST_CASE("Правки редактора во время звука (стре�
         (void)my_plug_apply_command(instance, SetParameter{ filter, "cutoff", 100.0f + (float)(random() % 5000) });
         my_plug_end_gesture(instance, filter, "cutoff");
         break;
+    }
+
+    if (step % 100 == 99) {
+      instance->slotOutbox.reset();
     }
 
     if (step % 16 == 0) {

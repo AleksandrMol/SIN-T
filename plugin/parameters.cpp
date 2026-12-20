@@ -205,9 +205,7 @@ void my_plug_send_host_events(MyPluginInstance *instance, const clap_output_even
       event.channel = -1;
       event.key = -1;
       event.value = value;
-      out->try_push(out, &event.header);
-
-      return;
+      return out->try_push(out, &event.header);
     }
 
     clap_event_param_gesture_t event{};
@@ -216,7 +214,7 @@ void my_plug_send_host_events(MyPluginInstance *instance, const clap_output_even
     event.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
     event.header.type = type == OUTBOX_EVENT::GESTURE_BEGIN ? CLAP_EVENT_PARAM_GESTURE_BEGIN : CLAP_EVENT_PARAM_GESTURE_END;
     event.param_id = slot;
-    out->try_push(out, &event.header);
+    return out->try_push(out, &event.header);
   });
 }
 

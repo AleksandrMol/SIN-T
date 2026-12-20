@@ -603,6 +603,7 @@ namespace {
 
     outbox.drain([&events](uint32_t slot, OUTBOX_EVENT type, float value) {
       events.push_back({ slot, type, value });
+      return true;
     });
 
     return events;
@@ -646,4 +647,77 @@ TEST_CASE("SlotOutbox: движение, начатое до отправки к
   outbox.endGesture(5);
 
   CHECK(drainOutbox(outbox) == std::vector<OutboxEvent>{ { 5, OUTBOX_EVENT::GESTURE_END, 0.0f } });
+}
+
+TEST_CASE("SlotOutbox: замена состояния разделяет жесты даже при повторном использовании слота") {
+  SlotOutbox outbox;
+
+  outbox.beginGesture(5);
+  REQUIRE(drainOutbox(outbox).size() == 1);
+  outbox.post(5, 0.1f);
+  outbox.endGesture(5);
+  outbox.post(9, 0.2f);
+  outbox.reset();
+  outbox.reset();
+  outbox.beginGesture(5);
+  outbox.post(5, 0.8f);
+  outbox.endGesture(5);
+
+  CHECK(drainOutbox(outbox) == std::vector<OutboxEvent>{
+    { 5, OUTBOX_EVENT::GESTURE_END, 0.0f },
+    { 5, OUTBOX_EVENT::GESTURE_BEGIN, 0.0f },
+    { 5, OUTBOX_EVENT::VALUE, 0.8f },
+    { 5, OUTBOX_EVENT::GESTURE_END, 0.0f },
+  });
+}
+
+TEST_CASE("SlotOutbox: замена во время отправки начала жеста отменяет прежнее значение") {
+  for (const bool accepted : { false, true }) {
+    SlotOutbox outbox;
+    std::vector<OutboxEvent> events;
+
+    outbox.beginGesture(5);
+    outbox.post(5, 0.1f);
+    outbox.drain([&](uint32_t slot, OUTBOX_EVENT type, float value) {
+      events.push_back({ slot, type, value });
+      if (type == OUTBOX_EVENT::GESTURE_BEGIN) {
+        outbox.reset();
+        outbox.post(5, 0.8f);
+      }
+
+      return accepted;
+    });
+
+    CHECK(events == std::vector<OutboxEvent>{ { 5, OUTBOX_EVENT::GESTURE_BEGIN, 0.0f } });
+
+    std::vector<OutboxEvent> expected;
+
+    if (accepted) {
+      expected.push_back({ 5, OUTBOX_EVENT::GESTURE_END, 0.0f });
+    }
+
+    expected.push_back({ 5, OUTBOX_EVENT::VALUE, 0.8f });
+    CHECK(drainOutbox(outbox) == expected);
+  }
+}
+
+TEST_CASE("SlotOutbox: повторная замена при отправке конца отменяет ещё не начатый жест") {
+  SlotOutbox outbox;
+  std::vector<OutboxEvent> events;
+
+  outbox.beginGesture(5);
+  REQUIRE(drainOutbox(outbox).size() == 1);
+  outbox.reset();
+  outbox.beginGesture(5);
+  outbox.drain([&](uint32_t slot, OUTBOX_EVENT type, float value) {
+    events.push_back({ slot, type, value });
+    if (type == OUTBOX_EVENT::GESTURE_END) {
+      outbox.reset();
+    }
+
+    return true;
+  });
+
+  CHECK(events == std::vector<OutboxEvent>{ { 5, OUTBOX_EVENT::GESTURE_END, 0.0f } });
+  CHECK(drainOutbox(outbox).empty());
 }
