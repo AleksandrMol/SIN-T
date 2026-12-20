@@ -54,7 +54,12 @@ namespace {
     }
 #endif
 
-    instance->editor = new PluginEditor(instance);
+    // При отказе оконной системы оставляем экземпляр доступным для повторного create
+    try {
+      instance->editor = new PluginEditor(instance);
+    } catch (...) {
+      return false;
+    }
 
     return true;
   }

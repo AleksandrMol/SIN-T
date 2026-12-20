@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -343,9 +344,21 @@ PluginWindow::PluginWindow(EditorBackend& backend) : implementation(std::make_un
   Implementation& self = *this->implementation;
 
   self.world = puglNewWorld(PUGL_MODULE, 0);
+
+  // На X11 puglNewWorld возвращает nullptr, если не удалось открыть дисплей
+  if (!self.world) {
+    throw std::runtime_error("Не удалось создать окружение pugl");
+  }
+
   puglSetWorldString(self.world, PUGL_CLASS_NAME, "SintEditor");
 
   self.view = puglNewView(self.world);
+
+  if (!self.view) {
+    puglFreeWorld(self.world);
+    throw std::runtime_error("Не удалось создать окно pugl");
+  }
+
   puglSetHandle(self.view, &self);
   puglSetBackend(self.view, puglGlBackend());
   puglSetEventFunc(self.view, Implementation::onEvent);

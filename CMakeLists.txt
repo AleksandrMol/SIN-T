@@ -304,6 +304,15 @@ if(SINT_BUILD_TESTS)
     target_link_libraries(sint_gui_tests PRIVATE sint_gui_view sint_plugin_objects sint_no_editor doctest::doctest)
     add_test(NAME sint_gui_tests COMMAND sint_gui_tests)
 
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+      # Проверяем готовый плагин в отдельном процессе, в том числе на CI без дисплея
+      add_executable(sint_x11_test tests/gui/x11Host.cpp)
+      target_link_libraries(sint_x11_test PRIVATE ${CMAKE_DL_LIBS})
+      add_dependencies(sint_x11_test sint)
+      add_test(NAME sint_x11_unavailable COMMAND sint_x11_test $<TARGET_FILE:sint>)
+      set_tests_properties(sint_x11_unavailable PROPERTIES ENVIRONMENT "DISPLAY=")
+    endif()
+
     # Открывает окно редактора и сохраняет кадр: так внешний вид проверяется без DAW
     add_executable(sint_editor_preview tools/editorPreview/main.cpp tools/editorBench/largePatch.cpp $<TARGET_OBJECTS:sint_editor>)
     target_link_libraries(sint_editor_preview PRIVATE sint_plugin_objects sint_gui_window X11::X11)
