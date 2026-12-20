@@ -12,15 +12,14 @@ namespace {
   }
 
   /**
-   * Запись ещё описывает параметр модели. Заглушка не подходит: её описание живёт вместе с моделью
+   * У заглушки нет полного списка параметров. Сохраняем прежнюю привязку по ID и типу (D-160).
    */
   bool isValid(const SlotBinding& binding, const SynthModel& model) {
     const ModuleInstance* module = model.findModule(binding.module);
 
     return module
-      && !module->isStub()
       && module->descriptor->type == binding.type
-      && findByKey(module->descriptor->parameters, binding.parameter);
+      && (module->isStub() || findByKey(module->descriptor->parameters, binding.parameter));
   }
 
   /**

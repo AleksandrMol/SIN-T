@@ -342,7 +342,7 @@ TEST_CASE_FIXTURE(SlotFixture, "Параметр с двумя слотами в
   CHECK(restored.getPoolBindings().size() == 2);
 }
 
-TEST_CASE_FIXTURE(SlotFixture, "Заглушка слотов не занимает (D-021)") {
+TEST_CASE_FIXTURE(SlotFixture, "Заглушка не получает новых слотов даже для параметра с маршрутом (D-160)") {
   const std::string text = R"({
     "version": 1, "nextModuleId": 5,
     "modules": [
@@ -361,14 +361,62 @@ TEST_CASE_FIXTURE(SlotFixture, "Заглушка слотов не занима�
   this->table.sync(*loaded);
 
   CHECK(countBound(this->table) == MACRO_COUNT);
+  CHECK(this->table.getPoolBindings().empty());
+}
 
-  // Запись из проекта, где этот модуль ещё был известен, не должна держать слот
-  SlotTable restored;
+TEST_CASE_FIXTURE(SlotFixture, "После пересохранения без фильтра его автоматизация возвращается на прежние слоты (D-160)") {
+  const ModuleId filter = this->add("test.filter");
+  REQUIRE(this->table.restoreNextSlot(FIRST_POOL_SLOT + 40));
+  this->sync();
 
-  REQUIRE(restored.restore(FIRST_POOL_SLOT, { 2, "unknown.module", "x" }));
-  restored.sync(*loaded);
+  ModuleRegistry reduced;
+  REQUIRE(addBuiltinModules(reduced).has_value());
+  const auto missing = loadSession(&reduced, saveSession(*this->model, this->table, "Filter"));
 
-  CHECK(restored.getPoolBindings().empty());
+  REQUIRE(missing.has_value());
+  REQUIRE(missing->model.findModule(filter) != nullptr);
+  REQUIRE(missing->model.findModule(filter)->isStub());
+  const uint32_t cutoff = this->findSlot(filter, "cutoff");
+  REQUIRE(cutoff < SLOT_COUNT);
+  CHECK(missing->slots.find(cutoff) == nullptr);
+  CHECK_FALSE(missing->slots.findSlot(filter, "cutoff").has_value());
+  CHECK(missing->slots.getTargets()[cutoff].parameter == NO_PARAMETER);
+  CHECK(missing->slots.getPoolBindings() == this->table.getPoolBindings());
+  CHECK(missing->slots.findReplaced(this->table).empty());
+
+  const auto restored = loadSession(&this->registry, saveSession(missing->model, missing->slots, missing->presetName));
+
+  REQUIRE(restored.has_value());
+  CHECK(restored->model == *this->model);
+  CHECK(restored->slots == this->table);
+}
+
+TEST_CASE_FIXTURE(SlotFixture, "При полном пуле новый параметр ждёт удаления заглушки (D-160)") {
+  const ModuleId osc = this->add("test.osc");
+  this->sync();
+
+  ModuleRegistry reduced;
+  REQUIRE(addBuiltinModules(reduced).has_value());
+  REQUIRE(reduced.add(&TEST_LFO).has_value());
+  auto state = loadSession(&reduced, saveSession(*this->model, this->table, ""));
+
+  REQUIRE(state.has_value());
+  for (uint32_t index = 1; index < POOL_SLOT_COUNT; ++index) {
+    REQUIRE(state->model.apply(AddModule{ "test.lfo" }).has_value());
+  }
+
+  state->slots.sync(state->model);
+  const auto waiting = state->model.apply(AddModule{ "test.lfo" });
+  REQUIRE(waiting.has_value());
+  state->slots.sync(state->model);
+  CHECK_FALSE(state->slots.findSlot(**waiting, "rate").has_value());
+  CHECK(state->slots.getNextSlot() == FIRST_POOL_SLOT);
+
+  const SlotTable before = state->slots;
+  REQUIRE(state->model.apply(RemoveModule{ osc }).has_value());
+  state->slots.sync(state->model);
+  CHECK(state->slots.findSlot(**waiting, "rate") == FIRST_POOL_SLOT);
+  CHECK(state->slots.findReplaced(before) == std::vector<uint32_t>{ FIRST_POOL_SLOT });
 }
 
 TEST_CASE_FIXTURE(SlotFixture, "Состояние проекта: таблица и имя пресета возвращаются, пресет читается как состояние (D-020)") {

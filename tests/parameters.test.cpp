@@ -1128,6 +1128,27 @@ TEST_CASE("Аудиопоток не выделяет память на знач
   CHECK(getThreadMemoryOperations() == before);
 }
 
+TEST_CASE("Новая версия фильтра скрывает слоты без очистки автоматизации хоста (D-160)") {
+  ParamsFixture fixture;
+  const clap_id cutoff = fixture.findSlot("G1 Filter 1 Cutoff");
+  json project = json::parse(fixture.save());
+
+  for (auto& module : project.at("modules")) {
+    if (module.at("type") == "filter") {
+      module.at("typeVersion") = module.at("typeVersion").get<uint32_t>() + 1;
+    }
+  }
+
+  REQUIRE(fixture.load(project.dump()));
+  CHECK((fixture.info(cutoff).flags & CLAP_PARAM_IS_HIDDEN) != 0);
+  CHECK(fixture.cleared.empty());
+
+  const auto event = makeValue(cutoff, 0.9);
+  fixture.flush({ &event.header });
+  fixture.mainThread();
+  CHECK(json::parse(fixture.save()) == project);
+}
+
 TEST_CASE("Загрузка состояния сообщает хосту, что изменилось (D-011)") {
   ParamsFixture fixture;
 
