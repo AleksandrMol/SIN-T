@@ -69,6 +69,27 @@ namespace {
     return (float)(std::pow(MAX_Q * std::numbers::sqrt2, amount) - 1.0);
   }
 
+  /**
+   * На срезе ненормированная полоса усиливает синус в Q раз. После снижения Res в звене
+   * ещё звучит прежняя полоса: умножение на новый k = 1/Q усилило бы и этот остаток.
+   * Оцениваем Q с учётом затухания SVF. Квадрат радиуса полюсов равен 1 − 2·k·a2,
+   * поэтому при слабом затухании за сэмпл уходит примерно k·a2 доли амплитуды.
+   * Запас 15% выбран по пикам при разных фазах (A-031). Само звено получает k без задержки.
+   */
+  float bandNormalization(double& bandQ, const SvfCoefficients& coefficients) {
+    constexpr double DECAY_FACTOR = 0.85;
+    const double target = 1.0 / coefficients.k;
+
+    if (bandQ == 0.0) {
+      bandQ = target;
+    }
+
+    bandQ += (target - bandQ) * (DECAY_FACTOR * coefficients.k * coefficients.a2);
+
+    // При росте Res не усиливаем полосу сверх обычной нормировки.
+    return bandQ > target ? (float)(1.0 / bandQ) : coefficients.k;
+  }
+
   float pickOutput(FILTER_TYPE type, float in, const SvfOutput& out, float k) {
     switch (type) {
       case FILTER_TYPE::LOW_PASS:
@@ -252,6 +273,7 @@ void FilterProcessor::prepare(float sampleRate) {
 
 void FilterProcessor::Path::reset() {
   this->order = 0;
+  this->bandQ = 0.0;
 
   for (Channel& channel : this->channels) {
     channel.legacy.reset();
@@ -386,6 +408,7 @@ void FilterProcessor::processWet(Path& path, const ProcessChunk& chunk, AudioBuf
       coefficients[stage] = isBand && stage > 0 ? coefficients[0] : Svf::getCoefficients(g, k);
     }
 
+    const float bandGain = isBand ? bandNormalization(path.bandQ, coefficients[0]) : 0.0f;
     const float legacyAlpha = isLegacy ? chunk.at(alpha, frame) : 0.0f;
     const float onePoleCoefficient = hasOnePole ? OnePole::getCoefficient(g) : 0.0f;
     const SvfCoefficients bell = hasBell ? Svf::getCoefficients(g, kRes) : SvfCoefficients{};
@@ -412,7 +435,7 @@ void FilterProcessor::processWet(Path& path, const ProcessChunk& chunk, AudioBuf
 
       for (uint32_t stage = 0; stage < stageCount; stage++) {
         const SvfOutput out = channel.stages[stage].process(value, coefficients[stage]);
-        value = pickOutput(type, value, out, coefficients[stage].k);
+        value = pickOutput(type, value, out, isBand ? bandGain : coefficients[stage].k);
       }
 
       (index == 0 ? output.left[frame] : output.right[frame]) = value;

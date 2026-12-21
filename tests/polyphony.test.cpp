@@ -934,9 +934,8 @@ TEST_CASE_FIXTURE(PolyFixture, "Несколько генераторов одн
   checkClose(this->run(2000), sum(limitedOnly.run(2000), roomyOnly.run(2000)));
 }
 
-TEST_CASE("Меандр на Res не даёт лишнего пика на срезе LP и HP 6 дБ/окт (D-113)") {
-  for (const FILTER_TYPE type : { FILTER_TYPE::LOW_PASS, FILTER_TYPE::HIGH_PASS }) {
-    CAPTURE((int)type);
+namespace {
+  Samples renderResonance(FILTER_TYPE type, uint32_t order, LFO_WAVE wave) {
     PolyFixture fixture;
     const ModuleId osc = fixture.add("oscillator");
     const ModuleId filter = fixture.add("filter");
@@ -946,23 +945,41 @@ TEST_CASE("Меандр на Res не даёт лишнего пика на ср
     fixture.set(osc, "level", 1.0f);
     fixture.set(osc, "rand", 0.0f);
     fixture.set(filter, "filterType", (float)type);
-    fixture.set(filter, "slope", 0.0f);
+    fixture.set(filter, "slope", (float)(order - 1));
     fixture.set(filter, "cutoff", 440.0f);
     fixture.set(filter, "res", 50.0f);
-    fixture.set(lfo, "wave", (float)LFO_WAVE::SQUARE);
+    fixture.set(lfo, "wave", (float)wave);
     fixture.set(lfo, "rate", lfoRate(2.0f));
     fixture.connect(osc, filter);
     fixture.connect(filter, fixture.model->getOutputId());
     REQUIRE(fixture.model->apply(AddRoute{ { { lfo, "out" }, { filter, "res" }, 0.5f } }).has_value());
     fixture.apply();
 
-    // За период LFO (2 Гц) резонанс успевает выйти на максимум Q = 20 и упасть до нуля
-    const uint32_t frames = (uint32_t)SAMPLE_RATE / 2;
+    // Два периода LFO (2 Гц): второй спад Res после полного цикла модуляции.
+    const uint32_t frames = (uint32_t)SAMPLE_RATE;
     fixture.engine.reset();
     const Samples samples = fixture.run(frames, 128);
-    CHECK(peak(samples) == doctest::Approx(20.0f).epsilon(0.01));
     fixture.engine.reset();
     CHECK(samples == fixture.run(frames, 7));
+    return samples;
+  }
+}
+
+TEST_CASE("Меандр на Res не даёт лишнего пика на срезе LP и HP 6 дБ/окт (D-113)") {
+  for (const FILTER_TYPE type : { FILTER_TYPE::LOW_PASS, FILTER_TYPE::HIGH_PASS }) {
+    CAPTURE((int)type);
+    CHECK(peak(renderResonance(type, 1, LFO_WAVE::SQUARE)) == doctest::Approx(20.0f).epsilon(0.01));
+  }
+}
+
+TEST_CASE("A-031: модуляция Res не даёт многократного усиления BP и Notch на срезе") {
+  for (const LFO_WAVE wave : { LFO_WAVE::SQUARE, LFO_WAVE::SINE }) {
+    CAPTURE((int)wave);
+    const float band = peak(renderResonance(FILTER_TYPE::BAND_PASS, 8, wave));
+    const float notch = peak(renderResonance(FILTER_TYPE::NOTCH, 1, wave));
+    CHECK(band >= 0.95f);
+    CHECK(band < 1.5f);
+    CHECK(notch < 1.5f);
   }
 }
 

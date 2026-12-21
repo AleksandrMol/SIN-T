@@ -521,3 +521,38 @@ TEST_CASE("A-032: при 44,1 кГц переход фильтра длится 
   newPath.run(HIGH_PASS, 5);
   CHECK(changing.output.left == newPath.output.left);
 }
+
+TEST_CASE("A-031: после спада Res за один шаг пик на срезе ограничен для любой начальной фазы") {
+  for (const float hz : { 80.0f, 440.0f, 1000.0f, 12000.0f, 22050.0f }) {
+    for (const FILTER_TYPE type : { FILTER_TYPE::BAND_PASS, FILTER_TYPE::NOTCH }) {
+      for (uint32_t order = 1; order <= MAX_FILTER_ORDER; order++) {
+        CAPTURE(hz);
+        CAPTURE((int)type);
+        CAPTURE(order);
+        FilterStream stream;
+        stream.parameters[CUTOFF] = { hz, hz };
+        float peak = 0;
+        for (int start = -48000; start < 4800; start += (int)MAX_CHUNK_FRAMES) {
+          for (int frame = 0; frame < (int)MAX_CHUNK_FRAMES; frame++) {
+            const double angle = 2 * std::numbers::pi * hz * (start + frame) / SAMPLE_RATE;
+            stream.input.left[frame] = (float)std::sin(angle);
+            stream.input.right[frame] = (float)std::cos(angle);
+          }
+
+          stream.parameters[RES] = { start <= 0 ? 100.0f : 0.0f, start < 0 ? 100.0f : 0.0f };
+          stream.run(type, order);
+          if (start >= 0) {
+            // Для линейного фильтра максимум по начальной фазе равен длине пары откликов на sin и cos.
+            for (uint32_t i = 0; i < MAX_CHUNK_FRAMES; i++) {
+              peak = std::max(peak, std::hypot(stream.output.left[i], stream.output.right[i]));
+            }
+          }
+        }
+
+        CHECK(peak < 1.5f);
+        const float settled = std::hypot(stream.output.left.back(), stream.output.right.back());
+        CHECK(settled == doctest::Approx(type == FILTER_TYPE::BAND_PASS ? 1.0f : 0.0f).epsilon(0.001));
+      }
+    }
+  }
+}

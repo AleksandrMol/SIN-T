@@ -78,6 +78,7 @@ class FilterProcessor : public ModuleProcessor {
       std::array<Channel, 2> channels;
       FILTER_TYPE type = FILTER_TYPE::LOW_PASS;
       uint32_t order = 0;
+      double bandQ = 0.0; // Оценка усиления ненормированной полосы, общая для звеньев BP и Notch
 
       void reset();
     };
