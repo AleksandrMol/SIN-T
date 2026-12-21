@@ -59,7 +59,7 @@ namespace {
       }
 
       if (const auto position = instance->engine.requestedPosition(command.module, index)) {
-        const SetParameter time = { command.module, parameter.key, *position };
+        const SetParameter time = { command.module, parameter.key, *position, true };
 
         if (instance->model->apply(time)) {
           instance->engine.acknowledgeParameter(time);
@@ -227,7 +227,6 @@ void my_plug_set_slot(MyPluginInstance *instance, const clap_event_param_value_t
 
   instance->slotInbox.markExplicit(event->param_id);
   instance->engine.setSlot(event->param_id, value, &instance->slotInbox);
-  instance->slotInbox.post(event->param_id, value);
 }
 
 /**
@@ -281,7 +280,7 @@ void my_plug_sync_slot_values(MyPluginInstance *instance) {
       return;
     }
 
-    const SetParameter command = { slot->target.module, slot->descriptor->key, toReal(*slot->descriptor, value) };
+    const SetParameter command = { slot->target.module, slot->descriptor->key, toReal(*slot->descriptor, value), true };
 
     // Связанные времена уже переведены в порядке событий. Повторный перевод
     // здесь сделал бы результат зависимым от нумерации слотов.
@@ -290,6 +289,13 @@ void my_plug_sync_slot_values(MyPluginInstance *instance) {
     }
 
     instance->modelRevision++;
+
+    const auto* module = instance->model->findModule(command.module);
+    if (module->descriptor->type == "delay" && (command.parameter == "link" || slot->descriptor->timeScale)) {
+      // При полном пуле у парного времени может не быть слота для ответа.
+      syncDependentTimes(instance, { command.module, "sync", 0 });
+      timeChanged = true;
+    }
 
     if (slot->descriptor->isStepped && syncDependentTimes(instance, command)) {
       timeChanged = true;

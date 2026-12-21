@@ -2465,3 +2465,30 @@ TEST_CASE("BPM переводит Rate, Delay и Fade In одной отменя
   fixture.apply(SetParameter{ lfo, "sync", 0.0f });
   CHECK(values().at("rate") == doctest::Approx(lfoRate(4.0f)));
 }
+
+TEST_CASE("Delay: Link связывает слоты, при совпадении меток побеждает Time L") {
+  for (const bool active : { false, true }) {
+    for (const bool leftFirst : { false, true }) {
+      ParamsFixture fixture;
+      auto* instance = fixture.instance();
+      const auto added = my_plug_apply_command(instance, AddModule{ "delay" });
+      REQUIRE(added.has_value());
+      const ModuleId id = **added;
+      const auto left = makeValue(*instance->slots.findSlot(id, "timeL"), 0.25);
+      const auto right = makeValue(*instance->slots.findSlot(id, "timeR"), 0.75);
+      const auto* first = leftFirst ? &left.header : &right.header;
+      const auto* second = leftFirst ? &right.header : &left.header;
+      if (active) {
+        fixture.start();
+        fixture.process(128, { first, second });
+      } else {
+        fixture.flush({ first, second });
+      }
+      CHECK(fixture.value(left.param_id) == 0.25);
+      CHECK(fixture.value(right.param_id) == 0.25);
+      fixture.flush({ &right.header });
+      CHECK(fixture.value(left.param_id) == 0.75);
+      CHECK(fixture.value(right.param_id) == 0.75);
+    }
+  }
+}

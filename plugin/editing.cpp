@@ -92,6 +92,14 @@ namespace {
     if (const auto* parameter = std::get_if<SetParameter>(&command)) {
       instance->engine.applyModel(*instance->model);
       postValue(instance, *parameter);
+      const auto* module = instance->model->findModule(parameter->module);
+      if (module->descriptor->type == "delay" && module->parameters.at("link") > 0.5f) {
+        if (parameter->parameter == "timeL" || parameter->parameter == "link") {
+          postValue(instance, { parameter->module, "timeR", 0 });
+        } else if (parameter->parameter == "timeR") {
+          postValue(instance, { parameter->module, "timeL", 0 });
+        }
+      }
 
       return;
     }

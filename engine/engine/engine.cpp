@@ -7,6 +7,7 @@
 #include <cmath>
 #include <utility>
 
+#include "../delay/delayProcessor.h"
 #include "../generator/generatorProcessor.h"
 #include "../modulationCompiler/modulationCompiler.h"
 
@@ -121,6 +122,18 @@ ExecutionPlan* Engine::buildPlan(const SynthModel& scheme, const TransitionFades
           break;
         }
       }
+    }
+
+    const auto* module = scheme.findModule(id);
+    if (module && (module->descriptor == &DELAY_DESCRIPTOR || module->descriptor == &VOICE_DELAY_DESCRIPTOR)) {
+      const auto link = std::ranges::find_if(values, [](const BaseValue& base) {
+        return base.descriptor->key == "link";
+      });
+      const auto sync = std::ranges::find_if(values, [](const BaseValue& base) {
+        return base.descriptor->key == "sync";
+      });
+      const auto& times = compiled->timeTargets.at(&*sync);
+      compiled->linkedTimes.emplace(id, ExecutionPlan::LinkedTimes{ &*link, times[0], times[1] });
     }
   }
 
@@ -578,10 +591,16 @@ void Engine::setParameter(ModuleId module, uint32_t parameter, float value) {
 }
 
 void Engine::setSlot(uint32_t slot, float normalized, SlotInbox* inbox) {
+  if (inbox && slot >= SLOT_COUNT) {
+    return;
+  }
   const ExecutionPlan* replacement = this->exchange.pendingReplacement();
   const ExecutionPlan* source = replacement ? replacement : this->plan;
 
   if (!source || slot >= source->slotTargets.size()) {
+    if (inbox) {
+      inbox->post(slot, normalized);
+    }
     return;
   }
 
@@ -589,6 +608,9 @@ void Engine::setSlot(uint32_t slot, float normalized, SlotInbox* inbox) {
   BaseValue* base = findBase(source, target.module, target.parameter);
 
   if (!base) {
+    if (inbox) {
+      inbox->post(slot, normalized);
+    }
     return;
   }
 
@@ -604,7 +626,32 @@ void Engine::setSlot(uint32_t slot, float normalized, SlotInbox* inbox) {
   const bool wasSynced = base->requested.load(std::memory_order_relaxed) >= 0.5f;
   const bool synced = normalized >= 0.5f;
 
+  const auto linked = source->linkedTimes.find(target.module);
+  if (linked != source->linkedTimes.end()) {
+    const auto& [link, left, right] = linked->second;
+    const auto copy = [&](const TimeTarget& time, float value) {
+      set(*time.base, value);
+      if (inbox && time.slot) {
+        inbox->post(*time.slot, value);
+      }
+    };
+    if (base == link && synced && !wasSynced) {
+      copy(right, left.base->requested.load(std::memory_order_relaxed));
+    } else if (link->requested.load(std::memory_order_relaxed) >= 0.5f) {
+      if (base == left.base) {
+        copy(right, normalized);
+      } else if (base == right.base) {
+        if (inbox && left.slot && inbox->isExplicit(*left.slot)) {
+          normalized = left.base->requested.load(std::memory_order_relaxed);
+        }
+        copy(left, normalized);
+      }
+    }
+  }
   set(*base, normalized);
+  if (inbox) {
+    inbox->post(slot, normalized);
+  }
 
   if (!base->descriptor->isStepped || synced == wasSynced) {
     return;
@@ -616,6 +663,14 @@ void Engine::setSlot(uint32_t slot, float normalized, SlotInbox* inbox) {
 
   if (times == source->timeTargets.end()) {
     return;
+  }
+
+  if (linked != source->linkedTimes.end() && inbox) {
+    const auto& [link, left, right] = linked->second;
+    if (link->requested.load(std::memory_order_relaxed) >= 0.5f &&
+        ((left.slot && inbox->isExplicit(*left.slot)) || (right.slot && inbox->isExplicit(*right.slot)))) {
+      return;
+    }
   }
 
   for (const TimeTarget& time : times->second) {
@@ -740,6 +795,7 @@ VoiceContext Engine::makeContext() const {
     .velocity = 1.0f,
     .pitchBend = this->pitchBend,
     .gate = this->lastNoteGate,
+    .tempo = this->tempo,
   };
 }
 

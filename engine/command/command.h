@@ -32,6 +32,7 @@ struct SetParameter {
   ModuleId module;
   std::string parameter;
   float value; // В реальных единицах. Значение вне диапазона ограничивается
+  bool alreadyLinked = false; // Аудиопоток уже разрешил одновременные события Link и Time
 };
 
 /**

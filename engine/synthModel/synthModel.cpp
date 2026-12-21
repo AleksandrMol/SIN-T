@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "../builtinModules/builtinModules.h"
+#include "../delay/delayProcessor.h"
 
 namespace {
   std::string moduleLabel(ModuleId id) {
@@ -82,6 +83,9 @@ ModuleId SynthModel::createModule(const ModuleDescriptor* descriptor, std::optio
  * Добавляет модуль со значениями параметров по умолчанию, без проверок
  */
 void SynthModel::insertModule(ModuleId id, const ModuleDescriptor* descriptor, std::optional<ModuleId> owner) {
+  if (owner && descriptor == &DELAY_DESCRIPTOR) {
+    descriptor = &VOICE_DELAY_DESCRIPTOR;
+  }
   ModuleInstance module = { .id = id, .descriptor = descriptor, .owner = owner, .parameters = {} };
 
   for (const ParameterDescriptor& parameter : descriptor->parameters) {
@@ -273,7 +277,16 @@ CommandResult SynthModel::execute(const SetParameter& command) {
     return std::unexpected("значение параметра не является числом");
   }
 
-  module->second.parameters[command.parameter] = limitReal(*parameter, command.value);
+  auto& values = module->second.parameters;
+  values[command.parameter] = limitReal(*parameter, command.value);
+  if (!command.alreadyLinked && (module->second.descriptor == &DELAY_DESCRIPTOR || module->second.descriptor == &VOICE_DELAY_DESCRIPTOR)
+      && values.at("link") > 0.5f) {
+    if (command.parameter == "timeR") {
+      values["timeL"] = values.at("timeR");
+    } else if (command.parameter == "timeL" || command.parameter == "link") {
+      values["timeR"] = values.at("timeL");
+    }
+  }
 
   return std::nullopt;
 }
@@ -535,6 +548,19 @@ CommandResult SynthModel::execute(const PasteModules& command) {
       return std::unexpected("тип \"" + module.descriptor->type + "\" недопустим в полифонической зоне");
     }
 
+    if (pasted.descriptor == &DELAY_DESCRIPTOR || pasted.descriptor == &VOICE_DELAY_DESCRIPTOR) {
+      const auto* destination = pasted.owner ? &VOICE_DELAY_DESCRIPTOR : &DELAY_DESCRIPTOR;
+      if (destination != pasted.descriptor && pasted.parameters.at("sync") < 0.5f) {
+        for (const auto& parameter : destination->parameters) {
+          if (parameter.timeScale) {
+            const auto& original = *findByKey(pasted.descriptor->parameters, parameter.key)->timeScale;
+            float& value = pasted.parameters.at(parameter.key);
+            value = fromSeconds(*parameter.timeScale, toSeconds(original, value, false, 120));
+          }
+        }
+      }
+      pasted.descriptor = destination;
+    }
     next.modules.emplace(pasted.id, std::move(pasted));
   }
 

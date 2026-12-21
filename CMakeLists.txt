@@ -60,6 +60,8 @@ add_library(sint_engine STATIC
   engine/amp/ampProcessor.cpp
   engine/builtinModules/builtinModules.cpp
   engine/defaultPreset/defaultPreset.cpp
+  engine/delay/delayProcessor.cpp
+  engine/delay/delayResampler.cpp
   engine/effect/effect.cpp
   engine/engine/engine.cpp
   engine/env/envProcessor.cpp
@@ -228,6 +230,7 @@ if(SINT_BUILD_TESTS)
     tests/main.cpp
     tests/allocationCounter.cpp
     tests/clapPlugin.test.cpp
+    tests/delay.test.cpp
     tests/engine.test.cpp
     tests/filter.test.cpp
     tests/golden.test.cpp

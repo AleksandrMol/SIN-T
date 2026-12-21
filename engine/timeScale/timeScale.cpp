@@ -160,7 +160,8 @@ namespace {
 }
 
 size_t countTimeSteps(const TimeScale& scale) {
-  return NOTE_STEP_COUNT + (scale.hasZeroStep ? 1 : 0);
+  const size_t count = scale.oneBar ? BAR_POWER * 3 + 2 : NOTE_STEP_COUNT;
+  return count + (scale.hasZeroStep ? 1 : 0);
 }
 
 size_t findTimeStep(const TimeScale& scale, float position) {

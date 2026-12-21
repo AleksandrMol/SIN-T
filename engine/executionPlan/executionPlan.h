@@ -151,6 +151,12 @@ struct ExecutionPlan {
   std::map<const float*, float> previousVoiceOutputs;
   std::vector<SlotTarget> slotTargets; // Куда ведут слоты хоста: аудиопоток не видит таблицу модели (D-011)
   std::vector<float> requestSnapshot; // Буфер аудиопотока в порядке обхода bases
+  struct LinkedTimes {
+    BaseValue* link;
+    TimeTarget left;
+    TimeTarget right;
+  };
+  std::map<ModuleId, LinkedTimes> linkedTimes;
   std::map<const BaseValue*, std::vector<TimeTarget>> timeTargets; // База Sync → зависимые времена (D-161)
   std::vector<ReadoutTarget> idleReadouts; // Показания модулей, которые план не исполняет: с ним они встают в покой
 

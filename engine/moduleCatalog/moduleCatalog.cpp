@@ -2,6 +2,7 @@
 
 #include "../amp/ampProcessor.h"
 #include "../builtinModules/builtinModules.h"
+#include "../delay/delayProcessor.h"
 #include "../env/envProcessor.h"
 #include "../filter/filterProcessor.h"
 #include "../lfo/lfoProcessor.h"
@@ -18,6 +19,7 @@ std::expected<void, std::string> addAllModules(ModuleRegistry& registry) {
     &AMP_DESCRIPTOR,
     &ENV_DESCRIPTOR,
     &LFO_DESCRIPTOR,
+    &DELAY_DESCRIPTOR,
   }) {
     if (const auto result = registry.add(descriptor); !result) {
       return result;

@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "../builtinModules/builtinModules.h"
+#include "../delay/delayProcessor.h"
 #include "../presetMigration/presetMigration.h"
 
 namespace {
@@ -306,6 +307,9 @@ namespace {
     const std::string type = entry.at("type").get<std::string>();
     const uint32_t typeVersion = entry.at("typeVersion").get<uint32_t>();
     const ModuleDescriptor* descriptor = registry->find(type);
+    if (descriptor == &DELAY_DESCRIPTOR && entry.value("voiceTimeScale", false)) {
+      descriptor = &VOICE_DELAY_DESCRIPTOR;
+    }
     ModuleInstance module = { .id = id, .descriptor = descriptor, .owner = readOwner(entry), .parameters = {} };
 
     if (!descriptor || typeVersion > descriptor->typeVersion) {
@@ -509,6 +513,10 @@ std::string saveFragment(const ModelFragment& fragment) {
   json modules = json::array();
   for (const ModuleInstance& module : fragment.modules) {
     modules.push_back(moduleToJson(module));
+    // У отдельно скопированного модуля owner уже снят, но шкала нужна при вставке.
+    if (module.descriptor == &VOICE_DELAY_DESCRIPTOR) {
+      modules.back()["voiceTimeScale"] = true;
+    }
   }
   file["modules"] = std::move(modules);
 

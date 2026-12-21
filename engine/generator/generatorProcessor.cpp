@@ -238,7 +238,8 @@ void GeneratorProcessor::process(const ProcessChunk& chunk) {
     }
 
     const uint32_t segmentStart = this->segmentStarts[slot];
-    const VoiceContext context = this->makeContext(slot, chunk.parameters, chunk.voice->pitchBend);
+    VoiceContext context = this->makeContext(slot, chunk.parameters, chunk.voice->pitchBend);
+    context.tempo = chunk.voice->tempo;
 
     runGraph(*chunk.subgraph, slot, {
       .frames = chunk.frames,
