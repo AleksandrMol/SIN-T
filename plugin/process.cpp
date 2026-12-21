@@ -46,6 +46,7 @@ clap_process_status my_plugin_process(
   uint32_t done = 0;
 
   my_plug_apply_transport(instance, process->transport);
+  instance->slotInbox.beginSample();
 
   // Звук до события считается отдельно: так нота начинается точно в свой сэмпл (D-008)
   for (uint32_t index = 0; index < eventCount; index++) {
@@ -55,6 +56,7 @@ clap_process_status my_plugin_process(
     if (time > done) {
       instance->engine.process(left + done, right + done, time - done);
       done = time;
+      instance->slotInbox.beginSample();
     }
 
     my_plug_process_event(instance, event);

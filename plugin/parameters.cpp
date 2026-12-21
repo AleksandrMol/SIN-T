@@ -37,6 +37,39 @@ namespace {
       : instance->model->findModule(info.target.module)->defaultValue(*info.descriptor);
   }
 
+  /**
+   * Возвращает true для переключателя BPM/ms. Времена со слотами придут через
+   * SlotInbox. При полном пуле остальные читаем напрямую из баз движка.
+   */
+  bool syncDependentTimes(MyPluginInstance* instance, const SetParameter& command) {
+    const auto& parameters = instance->model->findModule(command.module)->descriptor->parameters;
+    bool isSync = false;
+
+    for (uint32_t index = 0; index < parameters.size(); index++) {
+      const auto& parameter = parameters[index];
+
+      if (!parameter.timeScale || parameter.timeScale->syncKey != command.parameter) {
+        continue;
+      }
+
+      isSync = true;
+
+      if (instance->slots.findSlot(command.module, parameter.key)) {
+        continue;
+      }
+
+      if (const auto position = instance->engine.requestedPosition(command.module, index)) {
+        const SetParameter time = { command.module, parameter.key, *position };
+
+        if (instance->model->apply(time)) {
+          instance->engine.acknowledgeParameter(time);
+        }
+      }
+    }
+
+    return isSync;
+  }
+
   uint32_t my_plug_params_count(const clap_plugin_t *plugin) {
     return SLOT_COUNT;
   }
@@ -145,11 +178,19 @@ namespace {
   void my_plug_params_flush(const clap_plugin_t *plugin, const clap_input_events_t *in, const clap_output_events_t *out) {
     MyPluginInstance* instance = my_plugin_instance(plugin);
     const uint32_t eventCount = in->size(in);
+    uint32_t time = 0;
+
+    instance->slotInbox.beginSample();
 
     for (uint32_t index = 0; index < eventCount; index++) {
       const clap_event_header_t* event = in->get(in, index);
 
       if (event->space_id == CLAP_CORE_EVENT_SPACE_ID && event->type == CLAP_EVENT_PARAM_VALUE) {
+        if (event->time != time) {
+          instance->slotInbox.beginSample();
+          time = event->time;
+        }
+
         my_plug_set_slot(instance, (const clap_event_param_value_t *)event);
       }
     }
@@ -184,7 +225,8 @@ void my_plug_set_slot(MyPluginInstance *instance, const clap_event_param_value_t
 
   const float value = std::clamp((float)event->value, 0.0f, 1.0f);
 
-  instance->engine.setSlot(event->param_id, value);
+  instance->slotInbox.markExplicit(event->param_id);
+  instance->engine.setSlot(event->param_id, value, &instance->slotInbox);
   instance->slotInbox.post(event->param_id, value);
 }
 
@@ -230,8 +272,9 @@ void my_plug_request_slot_sync(MyPluginInstance *instance) {
  */
 void my_plug_sync_slot_values(MyPluginInstance *instance) {
   bool isPlanNeeded = false;
+  bool timeChanged = false;
 
-  instance->slotInbox.drain([instance, &isPlanNeeded](uint32_t slotId, float value) {
+  instance->slotInbox.drain([&](uint32_t slotId, float value) {
     const SlotInfo* slot = instance->slots.find(slotId);
 
     if (!slot) {
@@ -239,20 +282,20 @@ void my_plug_sync_slot_values(MyPluginInstance *instance) {
     }
 
     const SetParameter command = { slot->target.module, slot->descriptor->key, toReal(*slot->descriptor, value) };
-    const Command change = my_plug_convert_time_sync(instance, command);
 
-    if (!instance->model->apply(change)) {
+    // Связанные времена уже переведены в порядке событий. Повторный перевод
+    // здесь сделал бы результат зависимым от нумерации слотов.
+    if (!instance->model->apply(command)) {
       return;
     }
 
     instance->modelRevision++;
 
-    // Время зависимых параметров переведено в другой режим: звуку нужна вся модель, хосту новые значения и текст
-    if (std::holds_alternative<SetTimeSync>(change)) {
-      instance->engine.acknowledgeParameter(command);
-      my_plug_post_time_values(instance, command.module, command.parameter);
-      isPlanNeeded = true;
-    } else if (slot->descriptor->isStructural || !instance->isActive) {
+    if (slot->descriptor->isStepped && syncDependentTimes(instance, command)) {
+      timeChanged = true;
+    }
+
+    if (slot->descriptor->isStructural || !instance->isActive) {
       isPlanNeeded = true;
     } else {
       instance->engine.acknowledgeParameter(command);
@@ -261,6 +304,12 @@ void my_plug_sync_slot_values(MyPluginInstance *instance) {
 
   if (isPlanNeeded) {
     instance->engine.applyModel(*instance->model);
+  }
+
+  // Хост перечитает итоговые значения. Промежуточный пересчёт в SlotOutbox
+  // мог бы вернуться после более свежей автоматизации того же параметра.
+  if (timeChanged && instance->hostParams) {
+    instance->hostParams->rescan(instance->host, CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_TEXT);
   }
 }
 

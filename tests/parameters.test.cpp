@@ -749,6 +749,171 @@ TEST_CASE("Автоматизация переключателя BPM/ms тоже
   CHECK(std::string(buffer) == "1/2");
 }
 
+TEST_CASE("Автоматизация времени ENV и LFO имеет приоритет над одновременным Sync (D-161)") {
+  for (const bool isLfo : { false, true }) {
+    for (const bool active : { false, true }) {
+      for (const bool syncFirst : { false, true }) {
+        CAPTURE(isLfo);
+        CAPTURE(active);
+        CAPTURE(syncFirst);
+
+        ParamsFixture fixture;
+        auto* instance = fixture.instance();
+        const ModuleId module = isLfo
+          ? **my_plug_apply_command(instance, AddModule{ "lfo", fixture.findModule("generator") })
+          : fixture.findModule("env");
+        const auto sync = makeValue(*instance->slots.findSlot(module, "sync"), 1.0);
+        const auto time = makeValue(*instance->slots.findSlot(module, isLfo ? "rate" : "attack"), 0.75);
+        const auto* first = syncFirst ? &sync.header : &time.header;
+        const auto* second = syncFirst ? &time.header : &sync.header;
+
+        if (active) {
+          fixture.start();
+          fixture.process(128, { first, second });
+        } else {
+          fixture.flush({ first, second });
+        }
+
+        CHECK(fixture.value(sync.param_id) == 1.0);
+        CHECK(fixture.value(time.param_id) == 0.75);
+        CHECK(std::ranges::contains(fixture.rescans, CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_TEXT));
+        fixture.flush({});
+
+        for (const auto& event : fixture.sentEvents) {
+          if (event.type == CLAP_EVENT_PARAM_VALUE && event.slot == time.param_id) {
+            CHECK(event.value == 0.75);
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE("Sync и Attack на разных сэмплах сохраняют порядок независимо от слотов и главного потока") {
+  std::vector<float> reference;
+
+  for (const bool swapSlots : { false, true }) {
+    for (const bool split : { false, true }) {
+      CAPTURE(swapSlots);
+      CAPTURE(split);
+
+      ParamsFixture fixture;
+      auto* instance = fixture.instance();
+      const ModuleId env = fixture.findModule("env");
+      auto syncId = *instance->slots.findSlot(env, "sync");
+      auto attackId = *instance->slots.findSlot(env, "attack");
+
+      if (swapSlots) {
+        auto bindings = instance->slots.getPoolBindings();
+        SlotTable slots;
+
+        std::swap(bindings.at(syncId), bindings.at(attackId));
+        std::swap(syncId, attackId);
+
+        for (const auto& [id, binding] : bindings) {
+          REQUIRE(slots.restore(id, binding));
+        }
+
+        slots.sync(fixture.model());
+        REQUIRE(fixture.load(saveSession(fixture.model(), slots, "")));
+      }
+
+      fixture.start();
+      const auto sync = makeValue(syncId, 1.0);
+      const auto attack = makeValue(attackId, 0.75, split ? 0 : 64);
+
+      if (split) {
+        fixture.process(64, { &sync.header });
+        fixture.mainThread();
+        fixture.process(64, { &attack.header });
+      } else {
+        fixture.process(128, { &sync.header, &attack.header });
+      }
+
+      fixture.mainThread();
+      CHECK(fixture.value(attackId) == 0.75);
+      fixture.process(2048);
+
+      for (const auto& event : fixture.sentEvents) {
+        if (event.type == CLAP_EVENT_PARAM_VALUE && event.slot == attackId) {
+          CHECK(event.value == 0.75);
+        }
+      }
+
+      const auto note = makeNote(CLAP_EVENT_NOTE_ON, 60);
+      const auto audio = fixture.process(4800, { &note.header });
+
+      REQUIRE(peak(audio) > 0.0f);
+      if (reference.empty()) {
+        reference = audio;
+      } else {
+        CHECK((audio == reference));
+      }
+    }
+  }
+}
+
+TEST_CASE("При заполненном пуле автоматизация Sync переводит и время без слота") {
+  ParamsFixture fixture;
+  SynthModel model = fixture.model();
+  SlotTable slots;
+  const auto generator = fixture.findModule("generator");
+
+  for (size_t i = 0; i < POOL_SLOT_COUNT / LFO_DESCRIPTOR.parameters.size() + 1; i++) {
+    REQUIRE(model.apply(AddModule{ "lfo", generator }).has_value());
+  }
+
+  const ModuleId last = **model.apply(AddModule{ "lfo", generator });
+  const auto sync = makeValue(MACRO_COUNT, 1.0);
+
+  REQUIRE(slots.restore(sync.param_id, { last, "lfo", "sync" }));
+  slots.sync(model);
+  REQUIRE_FALSE(slots.findSlot(last, "rate").has_value());
+  REQUIRE(fixture.load(saveSession(model, slots, "")));
+  fixture.flush({ &sync.header });
+
+  const auto& scale = *findByKey(LFO_DESCRIPTOR.parameters, "rate")->timeScale;
+  const auto initial = model.findModule(last)->parameters.at("rate");
+
+  CHECK(fixture.model().findModule(last)->parameters.at("rate") == doctest::Approx(convertTimeMode(scale, initial, true, DEFAULT_TEMPO)));
+}
+
+TEST_CASE("Переключение Sync после автоматизации переводит время, включая повторную смену режима") {
+  ParamsFixture fixture;
+  const auto sync = fixture.findSlot("G1 ENV 1 Time sync");
+  const auto attack = fixture.findSlot("G1 ENV 1 Attack");
+  const auto& scale = *fixture.instance()->slots.find(attack)->descriptor->timeScale;
+  const auto time = makeValue(attack, 0.75);
+  const auto bpm = makeValue(sync, 1.0, 32);
+  const auto ms = makeValue(sync, 0.0, 64);
+  const float converted = convertTimeMode(scale, 0.75f, true, DEFAULT_TEMPO);
+
+  fixture.start();
+
+  SUBCASE("Один переход") {
+    fixture.process(128, { &time.header, &bpm.header });
+    CHECK(fixture.value(attack) == doctest::Approx(converted));
+  }
+
+  SUBCASE("Пересчёт по темпу в момент переключения") {
+    clap_event_transport_t transport{};
+
+    transport.header.size = sizeof(transport);
+    transport.header.type = CLAP_EVENT_TRANSPORT;
+    transport.flags = CLAP_TRANSPORT_HAS_TEMPO;
+    transport.tempo = 60.0;
+
+    fixture.process(128, { &transport.header, &time.header, &bpm.header });
+    fixture.process(128);
+    CHECK(fixture.value(attack) == doctest::Approx(convertTimeMode(scale, 0.75f, true, 60.0f)));
+  }
+
+  SUBCASE("Оба перехода до вызова главного потока") {
+    fixture.process(128, { &time.header, &bpm.header, &ms.header });
+    CHECK(fixture.value(attack) == doctest::Approx(convertTimeMode(scale, converted, false, DEFAULT_TEMPO)));
+  }
+}
+
 TEST_CASE("Автоматизация меняет звук, плавно и без щелчка (ТЗ §10, D-025)") {
   ParamsFixture fixture;
   const clap_id cutoff = fixture.findSlot("G1 Filter 1 Cutoff");

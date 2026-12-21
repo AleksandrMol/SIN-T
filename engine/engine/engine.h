@@ -12,6 +12,8 @@
 #include "../synthModel/synthModel.h"
 #include "../voicePool/voicePool.h"
 
+class SlotInbox;
+
 // Темп, если хост его не сообщает (D-050)
 constexpr float DEFAULT_TEMPO = 120.0f;
 
@@ -117,12 +119,18 @@ class Engine {
      * Меняет значение слота хоста, 0..1 (D-011). Адрес берётся из плана, поэтому таблица модели
      * аудиопотоку не нужна. Слот без параметра пропускается. Вызывается из аудиопотока
      */
-    void setSlot(uint32_t slot, float normalized);
+    void setSlot(uint32_t slot, float normalized, SlotInbox* inbox = nullptr);
 
     /**
      * Задаёт адреса слотов для следующих планов. Вызывается на главном потоке перед applyModel или replaceModel
      */
     void setSlotTargets(std::vector<SlotTarget> targets);
+
+    /**
+     * Целевое положение без сглаживания для времени, которому не хватило слота.
+     * Главный поток читает только атомарное поле своей таблицы баз.
+     */
+    std::optional<float> requestedPosition(ModuleId module, uint32_t parameter) const;
 
     /**
      * Сообщает, что значение уже применено в аудиопотоке и записано в модель (D-056). Иначе следующий

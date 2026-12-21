@@ -2,6 +2,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -122,6 +123,15 @@ struct PlanGenerator {
 };
 
 /**
+ * Зависимое время может не получить слот, если пул хоста заполнен (D-011).
+ * База живёт столько же, сколько остальные адреса в плане.
+ */
+struct TimeTarget {
+  BaseValue* base;
+  std::optional<uint32_t> slot;
+};
+
+/**
  * План исполнения. Собирается не в аудиопотоке и после публикации не меняется, кроме значений
  * переходов: их ведёт аудиопоток (D-023)
  */
@@ -134,6 +144,7 @@ struct ExecutionPlan {
   std::vector<ModuleProcessor*> sharedModulators; // Глобальные экземпляры общих модуляторов (D-005)
   std::map<ModuleId, std::span<BaseValue>> bases; // Адреса базовых значений всех модулей
   std::vector<SlotTarget> slotTargets; // Куда ведут слоты хоста: аудиопоток не видит таблицу модели (D-011)
+  std::map<uint32_t, std::vector<TimeTarget>> timeTargets; // Слот Sync → зависимые времена (D-161)
   std::vector<ReadoutTarget> idleReadouts; // Показания модулей, которые план не исполняет: с ним они встают в покой
 
   std::map<Connection, PlanFade> wireFades;

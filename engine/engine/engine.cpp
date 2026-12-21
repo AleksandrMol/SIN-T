@@ -1,6 +1,7 @@
 #include "./engine.h"
 
 #include "../lfo/lfoProcessor.h"
+#include "../slotTable/slotInbox.h"
 
 #include <algorithm>
 #include <cmath>
@@ -82,6 +83,37 @@ ExecutionPlan* Engine::buildPlan(const SynthModel& scheme, const TransitionFades
   std::unique_ptr<ExecutionPlan> compiled = compilePlan(scheme, this->slots, this->bases, fades, &this->readouts);
 
   compiled->slotTargets = this->slotTargets;
+
+  // Связи вычисляем до публикации плана. В аудиопотоке не нужен поиск по ключам.
+  std::map<const BaseValue*, uint32_t> timeSlots;
+
+  for (uint32_t slot = 0; slot < compiled->slotTargets.size(); slot++) {
+    const auto& target = compiled->slotTargets[slot];
+    const auto* base = findBase(compiled.get(), target.module, target.parameter);
+
+    if (base && base->descriptor->timeScale) {
+      timeSlots.emplace(base, slot);
+    }
+  }
+
+  for (uint32_t slot = 0; slot < compiled->slotTargets.size(); slot++) {
+    const auto& target = compiled->slotTargets[slot];
+    const auto* base = findBase(compiled.get(), target.module, target.parameter);
+
+    if (!base || !base->descriptor->isStepped) {
+      continue;
+    }
+
+    for (BaseValue& time : compiled->bases.at(target.module)) {
+      const auto& scale = time.descriptor->timeScale;
+
+      if (scale && scale->syncKey == base->descriptor->key) {
+        const auto id = timeSlots.find(&time);
+
+        compiled->timeTargets[slot].push_back({ &time, id == timeSlots.end() ? std::nullopt : std::optional(id->second) });
+      }
+    }
+  }
 
   return this->exchange.adopt(std::move(compiled));
 }
@@ -503,7 +535,7 @@ void Engine::setParameter(ModuleId module, uint32_t parameter, float value) {
   }
 }
 
-void Engine::setSlot(uint32_t slot, float normalized) {
+void Engine::setSlot(uint32_t slot, float normalized, SlotInbox* inbox) {
   const ExecutionPlan* replacement = this->exchange.pendingReplacement();
   const ExecutionPlan* source = replacement ? replacement : this->plan;
 
@@ -512,19 +544,66 @@ void Engine::setSlot(uint32_t slot, float normalized) {
   }
 
   const SlotTarget& target = source->slotTargets[slot];
+  BaseValue* base = findBase(source, target.module, target.parameter);
 
-  if (BaseValue* base = findBase(source, target.module, target.parameter)) {
+  if (!base) {
+    return;
+  }
+
+  const auto set = [&](BaseValue& value, float position) {
     if (replacement) {
       // Сглаживание начнётся вместе с новым планом. Старый пресет доигрывает со своими значениями.
-      base->requested.store(normalized, std::memory_order_relaxed);
+      value.requested.store(position, std::memory_order_relaxed);
     } else {
-      this->setBase(*base, normalized);
+      this->setBase(value, position);
+    }
+  };
+
+  const bool wasSynced = base->requested.load(std::memory_order_relaxed) >= 0.5f;
+  const bool synced = normalized >= 0.5f;
+
+  set(*base, normalized);
+
+  if (!base->descriptor->isStepped || synced == wasSynced) {
+    return;
+  }
+
+  // Переводим целевое положение, пока ещё известен порядок событий. Главный
+  // поток может проснуться после нескольких смен режима (D-056, D-161).
+  const auto times = source->timeTargets.find(slot);
+
+  if (times == source->timeTargets.end()) {
+    return;
+  }
+
+  for (const TimeTarget& time : times->second) {
+    if (inbox && time.slot && inbox->isExplicit(*time.slot)) {
+      continue;
+    }
+
+    const float position = time.base->requested.load(std::memory_order_relaxed);
+    const float converted = convertTimeMode(*time.base->descriptor->timeScale, position, synced, this->tempo);
+
+    set(*time.base, converted);
+
+    if (inbox && time.slot) {
+      inbox->post(*time.slot, converted);
     }
   }
 }
 
 void Engine::setSlotTargets(std::vector<SlotTarget> targets) {
   this->slotTargets = std::move(targets);
+}
+
+std::optional<float> Engine::requestedPosition(ModuleId module, uint32_t parameter) const {
+  const auto values = this->bases.find(module);
+
+  if (values == this->bases.end() || parameter >= values->second.size()) {
+    return std::nullopt;
+  }
+
+  return values->second[parameter].requested.load(std::memory_order_relaxed);
 }
 
 void Engine::acknowledgeParameter(const SetParameter& command) {
