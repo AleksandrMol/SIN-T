@@ -5,8 +5,6 @@
 #include <memory>
 #include <numbers>
 
-#include "../effect/effect.h"
-
 namespace {
   // Индексы в порядке parameters из описания
   constexpr uint32_t PARAM_CUTOFF = 0;
@@ -258,6 +256,8 @@ float getButterworthDamping(uint32_t order, uint32_t stage) {
   return (float)(2.0 * std::cos(angle));
 }
 
+FilterProcessor::FilterProcessor() : EffectProcessor(PARAM_MIX) {}
+
 void FilterProcessor::prepare(float sampleRate) {
   this->sampleRate = sampleRate;
 
@@ -290,7 +290,7 @@ void FilterProcessor::reset() {
   this->paths[this->current].reset();
 }
 
-void FilterProcessor::process(const ProcessChunk& chunk) {
+void FilterProcessor::processEffect(const ProcessChunk& chunk) {
   const auto type = (FILTER_TYPE)std::clamp((int)chunk.parameters[PARAM_TYPE].end, 0, 3);
   const uint32_t order = std::clamp((uint32_t)chunk.parameters[PARAM_SLOPE].end, 0u, MAX_FILTER_ORDER - 1) + 1;
   AudioBuffer& output = *chunk.outputs[0];
@@ -336,8 +336,6 @@ void FilterProcessor::process(const ProcessChunk& chunk) {
 
     start = end;
   }
-
-  mixEffectOutput(chunk, PARAM_MIX, *chunk.inputs[0], output);
 }
 
 void FilterProcessor::processWet(Path& path, const ProcessChunk& chunk, AudioBuffer& output, uint32_t start, uint32_t end) {

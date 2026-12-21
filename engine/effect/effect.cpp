@@ -81,3 +81,8 @@ void mixEffectOutput(const ProcessChunk& chunk, uint32_t firstParameter, const A
     wet.right[frame] = value * (wetAmount * wetRight * wet.right[frame] + dryAmount * dryRight * dry.right[frame]);
   }
 }
+
+void EffectProcessor::process(const ProcessChunk& chunk) {
+  this->processEffect(chunk);
+  mixEffectOutput(chunk, this->mixIndex, *chunk.inputs[0], *chunk.outputs[0]);
+}

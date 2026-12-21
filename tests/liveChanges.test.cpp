@@ -1592,3 +1592,95 @@ TEST_CASE_FIXTURE(DcFixture, "Правка формы Classic под звук п
   this->edit();
   this->checkSmooth(this->runAndUpdate(), 0.75f, 0.5f);
 }
+
+TEST_CASE("A-016: эффект после возврата начинает с чистой истории") {
+  for (const bool poly : { false, true }) {
+    for (const bool bypass : { false, true }) {
+      for (const bool immediate : { false, true }) {
+        CAPTURE(poly);
+        CAPTURE(bypass);
+        CAPTURE(immediate);
+        LiveFixture fixture;
+        std::optional<ModuleId> owner;
+        ModuleId output = fixture.output();
+
+        if (poly) {
+          owner = fixture.add("generator");
+          fixture.connect(*owner, output);
+          output = fixture.getVoiceOutput(*owner);
+        }
+
+        const ModuleId dc = fixture.add("live.dc", owner);
+        const ModuleId filter = fixture.add("filter", owner);
+        fixture.set(filter, "cutoff", 8.0f);
+        fixture.connect(dc, filter);
+        fixture.connect(filter, output);
+        fixture.start();
+        fixture.engine.noteOn(note(60), 1.0f);
+        fixture.run(4800);
+        REQUIRE(fixture.lastSample > 0.01f);
+
+        fixture.set(dc, "level", 0.0f);
+        if (bypass) {
+          fixture.command(SetModuleEnabled{ filter, false });
+        } else {
+          fixture.disconnect(filter, output);
+        }
+        fixture.edit();
+        REQUIRE(fixture.run(64).back() > 0.01f);
+        if (!immediate) {
+          fixture.runAndUpdate();
+        }
+
+        if (bypass) {
+          fixture.command(SetModuleEnabled{ filter, true });
+        } else {
+          fixture.connect(filter, output);
+        }
+        fixture.edit();
+        fixture.runAndUpdate(2048);
+        CHECK(fixture.lastSample == 0.0f);
+      }
+    }
+  }
+}
+
+TEST_CASE("A-016: при разрыве одного из двух путей к выходу история фильтра сохраняется") {
+  LiveFixture fixture;
+  const ModuleId dc = fixture.add("live.dc");
+  const ModuleId filter = fixture.add("filter");
+  const ModuleId amp = fixture.add("amp");
+  fixture.set(filter, "cutoff", 8.0f);
+  fixture.connect(dc, filter);
+  fixture.connect(filter, amp);
+  fixture.connect(amp, fixture.output());
+  fixture.connect(filter, fixture.output());
+  fixture.start();
+  fixture.run(4800);
+
+  fixture.set(dc, "level", 0.0f);
+  fixture.disconnect(filter, amp);
+  fixture.edit();
+  fixture.runAndUpdate();
+  CHECK(fixture.lastSample > 0.01f);
+}
+
+TEST_CASE("A-016: возврат удалённого эффекта во время затухания не возвращает историю") {
+  LiveFixture fixture;
+  const ModuleId dc = fixture.add("live.dc");
+  const ModuleId filter = fixture.add("filter");
+  fixture.set(filter, "cutoff", 8.0f);
+  fixture.connect(dc, filter);
+  fixture.connect(filter, fixture.output());
+  fixture.start();
+  fixture.run(4800);
+
+  fixture.set(dc, "level", 0.0f);
+  const SynthModel restored = *fixture.model;
+  fixture.command(RemoveModule{ filter });
+  fixture.edit();
+  REQUIRE(fixture.run(64).back() > 0.01f);
+  fixture.engine.applyModel(restored);
+  fixture.runAndUpdate();
+  CHECK(fixture.lastSample == 0.0f);
+}

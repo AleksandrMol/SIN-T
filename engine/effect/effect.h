@@ -27,3 +27,16 @@ float toLevelGain(float level);
  * При Mix 100 %, Pan 0 и Level 100 обработанный сигнал не меняется ни в одном бите
  */
 void mixEffectOutput(const ProcessChunk& chunk, uint32_t firstParameter, const AudioBuffer& dry, AudioBuffer& wet);
+
+// Эффект обрабатывает один стереовход. Общие параметры всегда применяются после его DSP.
+class EffectProcessor : public ModuleProcessor {
+  public:
+    void process(const ProcessChunk& chunk) final;
+
+  protected:
+    explicit EffectProcessor(uint32_t mixIndex) : mixIndex(mixIndex) {}
+    virtual void processEffect(const ProcessChunk& chunk) = 0;
+
+  private:
+    const uint32_t mixIndex;
+};

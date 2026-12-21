@@ -5,7 +5,7 @@
 #include <cstdint>
 
 #include "../moduleDescriptor/moduleDescriptor.h"
-#include "../moduleProcessor/moduleProcessor.h"
+#include "../effect/effect.h"
 #include "../onePole/onePole.h"
 #include "../svf/svf.h"
 #include "./filter.h"
@@ -61,13 +61,15 @@ float getButterworthDamping(uint32_t order, uint32_t stage);
  * Фильтр как модуль графа и эффект (D-109, D-110): LP, HP, BP, Notch с крутизной 6–48 дБ/окт.
  * У каждого канала своя история
  */
-class FilterProcessor : public ModuleProcessor {
+class FilterProcessor : public EffectProcessor {
   public:
+    FilterProcessor();
     void prepare(float sampleRate) override;
     void reset() override;
-    void process(const ProcessChunk& chunk) override;
 
   private:
+    void processEffect(const ProcessChunk& chunk) override;
+
     struct Channel {
       Filter legacy; // Прежний однополюсный фильтр: только LP 6 дБ/окт, звук старых проектов бит в бит
       OnePole onePole; // Звено первого порядка у нечётных порядков, кроме LP 6 дБ/окт

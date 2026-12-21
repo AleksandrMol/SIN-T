@@ -374,6 +374,14 @@ void Engine::switchPlan(ExecutionPlan* next) {
       }
     }
 
+    // При быстрой обратной правке между двумя переходами может не быть
+    // отдельного плана с bypass. Учитываем и конечную схему прошлого перехода.
+    for (const auto& [effect, staysConnected] : this->plan->effects) {
+      if (!staysConnected || !next->effects.contains(effect)) {
+        effect->reset();
+      }
+    }
+
     // Вышедший из плана генератор больше не получит note off. Его голоса уже затихли вместе с проводом
     for (const PlanGenerator& generator : this->plan->generators) {
       const bool isKept = std::ranges::any_of(next->generators, [&generator](const PlanGenerator& other) {

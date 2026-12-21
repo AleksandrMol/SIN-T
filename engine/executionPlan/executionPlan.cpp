@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "../effect/effect.h"
 #include "../generator/generatorProcessor.h"
 #include "../macros/macrosProcessor.h"
 #include "../modulationCompiler/modulationCompiler.h"
@@ -19,7 +20,11 @@ namespace {
   /**
    * Модули графа, от которых сигнал доходит до выхода
    */
-  std::set<ModuleId> findReachable(const SynthModel& model, ModuleId outputId) {
+  std::set<ModuleId> findReachable(
+    const SynthModel& model,
+    ModuleId outputId,
+    const std::map<Connection, PlanFade>* fades = nullptr
+  ) {
     std::vector<ModuleId> pending = { outputId };
     std::set<ModuleId> reachable;
 
@@ -32,9 +37,18 @@ namespace {
       }
 
       for (const Connection& connection : model.getConnections()) {
-        if (connection.toModule == current) {
-          pending.push_back(connection.fromModule);
+        if (connection.toModule != current) {
+          continue;
         }
+
+        if (fades) {
+          const auto fade = fades->find(connection);
+          if (fade != fades->end() && fade->second.to == 0.0f) {
+            continue;
+          }
+        }
+
+        pending.push_back(connection.fromModule);
       }
     }
 
@@ -352,9 +366,11 @@ namespace {
     const std::vector<ModuleSlots*>& voices,
     GraphPlan& graph,
     ExecutionPlan& plan,
-    const ReadoutTable* readouts
+    const ReadoutTable* readouts,
+    bool graphStaysConnected = true
   ) {
     const std::set<ModuleId> reachable = findReachable(model, outputId);
+    const auto settled = plan.wireFades.empty() ? std::set<ModuleId>{} : findReachable(model, outputId, &plan.wireFades);
 
     // Размер задан сразу: шаги хранят указатели на буферы, вектор больше не перераспределяется
     graph.buffers.assign(countBuffers(model, reachable), AudioBuffer{});
@@ -394,6 +410,10 @@ namespace {
 
       graph.modules.push_back(id);
 
+      const auto fade = plan.moduleFades.find(id);
+      const bool staysConnected = graphStaysConnected && (plan.wireFades.empty() || settled.contains(id))
+        && (fade == plan.moduleFades.end() || fade->second.to != 0.0f);
+
       // Отключённый модуль не исполняется, его показания стоят в покое
       ReadoutCell* const cells = module->enabled && readouts ? readouts->find(id) : nullptr;
 
@@ -404,6 +424,10 @@ namespace {
       for (size_t voice = 0; voice < voices.size(); voice++) {
         ModuleSlot* slot = isOutput ? nullptr : &voices[voice]->at(id);
         ModuleProcessor* processor = slot ? slot->processor.get() : nullptr;
+
+        if (module->enabled && dynamic_cast<EffectProcessor*>(processor)) {
+          plan.effects.emplace(processor, staysConnected);
+        }
 
         graph.voices[voice].push_back({
           .processor = module->enabled ? processor : &graph.bypass,
@@ -422,7 +446,7 @@ namespace {
 
         auto subgraph = std::make_unique<GraphPlan>();
 
-        compileGraph(model, findVoiceOutput(model, id), generatorVoices, *subgraph, plan, readouts);
+        compileGraph(model, findVoiceOutput(model, id), generatorVoices, *subgraph, plan, readouts, staysConnected);
 
         step.subgraph = subgraph.get();
         plan.generators.push_back({
