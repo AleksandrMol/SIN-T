@@ -889,3 +889,55 @@ TEST_CASE("Random: окно истории охватывает восемь п�
     }
   }
 }
+
+TEST_CASE("A-036: длинный Decay достигает высокого Sustain вовремя") {
+  for (const uint32_t rate : { 48000u, 96000u, 192000u }) {
+    CAPTURE(rate);
+    EnvFixture fixture;
+    fixture.env.prepare(rate);
+    fixture.setParameters(0.001f, 10.0f, 0.999f, 0.05f);
+    fixture.advance(rate / 1000);
+
+    for (uint32_t frames = 0; frames < rate * 10; frames += 32) {
+      const float level = fixture.advance(32);
+      if (frames + 32 == rate * 5) {
+        CHECK(level == doctest::Approx(0.9995f).epsilon(1e-7));
+      }
+    }
+
+    CHECK(fixture.advance(1) == 0.999f);
+    // В Sustain изменение цели сразу меняет уровень.
+    fixture.setParameters(0.001f, 10.0f, 0.5f, 0.05f);
+    CHECK(fixture.advance(1) == 0.5f);
+    fixture.release();
+    CHECK(fixture.advance(rate / 20 + 1) == 0.0f);
+    CHECK(fixture.env.isFinished());
+  }
+}
+
+TEST_CASE("A-036: смена Sustain в Decay сохраняет уровень и меняет скорость") {
+  EnvFixture fixture;
+  fixture.setParameters(0.001f, 10.0f, 0.999f, 0.05f);
+  for (int step = 0; step < 7501; step++) {
+    fixture.advance(32);
+  }
+
+  fixture.setParameters(0.001f, 10.0f, 0.5f, 0.05f);
+  CHECK(fixture.advance(48000) == doctest::Approx(0.9495f).epsilon(1e-7));
+  fixture.setParameters(0.001f, 10.0f, 0.98f, 0.05f);
+  CHECK(fixture.advance(32) == 0.98f);
+}
+
+TEST_CASE("A-036: максимальный Decay в BPM длится 96 секунд при 120 BPM") {
+  EnvFixture fixture;
+  fixture.env.prepare(192000.0f);
+  fixture.setParameters(0.001f, 10.0f, 0.99f, 0.05f);
+  fixture.setSynced(0.0f, 0.0f, 1.0f, 0.0f);
+  fixture.advance(192);
+
+  for (int step = 0; step < 96 * 192000 / 32; step++) {
+    fixture.advance(32);
+  }
+
+  CHECK(fixture.advance(1) == 0.99f);
+}

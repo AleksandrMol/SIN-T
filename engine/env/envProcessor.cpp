@@ -166,8 +166,8 @@ bool EnvProcessor::isFinished() const {
  * Возвращает true, если цель достигнута: остаток кадров достанется следующей стадии
  */
 bool EnvProcessor::moveTo(float target, float seconds, float distance, float& frames) {
-  const float rate = distance / (seconds * this->sampleRate);
-  const float remaining = std::fabs(target - this->level);
+  const double rate = static_cast<double>(distance) / (seconds * this->sampleRate);
+  const double remaining = std::fabs(target - this->level);
 
   if (remaining > rate * frames) {
     this->level += std::copysign(rate * frames, target - this->level);
