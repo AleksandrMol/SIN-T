@@ -318,18 +318,15 @@ void Engine::reset() {
     writeIdleReadouts(target);
   }
 
-  // Процессоры голосов берутся из плана: таблицы генератора меняет главный поток
   for (const PlanGenerator& generator : this->plan->generators) {
     // После reset хост может не прислать следующий блок. Сбрасываем показания сразу по текущему плану.
     for (const ReadoutTarget& target : generator.subgraph->readouts) {
       writeIdleReadouts(target);
     }
+  }
 
-    for (const std::vector<ModuleProcessor*>& voice : generator.subgraph->processors) {
-      for (ModuleProcessor* processor : voice) {
-        processor->rewind();
-      }
-    }
+  for (ModuleProcessor* processor : this->plan->voiceProcessors) {
+    processor->rewind();
   }
 
   for (auto& [source, previous] : this->plan->previousVoiceOutputs) {

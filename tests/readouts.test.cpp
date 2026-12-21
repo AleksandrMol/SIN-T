@@ -884,3 +884,52 @@ TEST_CASE_FIXTURE(ReadoutFixture, "A-037: частые переключения 
   // Обе шкалы задают 2 Гц, за 320000 кадров проходят 13 и 1/3 периода.
   CHECK(this->read(lfo, LFO_PHASE_READOUT) == doctest::Approx(1.0f / 3).epsilon(1e-5));
 }
+
+TEST_CASE("A-024: reset перематывает Rand и FREE даже без генератора в звуковом графе") {
+  for (const bool disconnect : { false, true }) {
+    for (const float random : { 0.0f, 100.0f }) {
+      CAPTURE(disconnect);
+      CAPTURE(random);
+      ReadoutFixture fixture;
+      const auto [generator, osc] = fixture.addGenerator();
+      const ModuleId lfo = fixture.add("lfo", generator);
+      const ModuleId output = fixture.model->getOutputId();
+      fixture.set(osc, "wave", 1.0f);
+      fixture.set(osc, "rand", random);
+      fixture.set(lfo, "mode", (float)LFO_MODE::FREE);
+      fixture.route(lfo, osc, "level", random == 0.0f ? 0.4f : 0.0f);
+      fixture.apply();
+
+      const auto render = [&] {
+        fixture.engine.noteOn(note(KEY_C4), 1.0f);
+        std::vector<float> samples(4800);
+        std::vector<float> right(samples.size());
+        fixture.engine.process(samples.data(), right.data(), samples.size());
+        CHECK(fixture.read(lfo, LFO_PHASE_READOUT) == doctest::Approx(0.2f));
+        return samples;
+      };
+
+      const auto first = render();
+      if (disconnect) {
+        REQUIRE(fixture.model->apply(Disconnect{ { generator, "out", output, "in" } }).has_value());
+      } else {
+        REQUIRE(fixture.model->apply(SetModuleEnabled{ generator, false }).has_value());
+      }
+      fixture.apply();
+
+      const size_t before = getThreadMemoryOperations();
+      fixture.engine.reset();
+      const size_t after = getThreadMemoryOperations();
+      CHECK(after == before);
+
+      if (disconnect) {
+        fixture.connect(generator, output);
+      } else {
+        REQUIRE(fixture.model->apply(SetModuleEnabled{ generator, true }).has_value());
+      }
+      fixture.apply();
+      const auto second = render();
+      CHECK((first == second));
+    }
+  }
+}

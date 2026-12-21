@@ -141,6 +141,7 @@ struct ExecutionPlan {
   std::map<ModuleId, LfoShape> lfoShapes; // Одна неизменяемая форма на все голоса плана
   std::vector<std::unique_ptr<GraphPlan>> subgraphs;
   std::vector<PlanGenerator> generators;
+  std::vector<ModuleProcessor*> voiceProcessors; // Для rewind при reset, включая отключённые генераторы
   std::vector<ModuleProcessor*> sharedModulators; // Глобальные экземпляры общих модуляторов (D-005)
   std::map<ModuleId, std::span<BaseValue>> bases; // Адреса базовых значений всех модулей
   // Выход последнего голоса → значение завершённого шага для других генераторов (D-162).

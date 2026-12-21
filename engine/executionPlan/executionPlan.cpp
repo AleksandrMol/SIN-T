@@ -565,6 +565,20 @@ std::unique_ptr<ExecutionPlan> compilePlan(
   compileGraph(model, model.getOutputId(), { &slots }, plan->main, *plan, readouts);
   compileModulation(model, slots, bases, *plan, readouts);
 
+  // В generators попадают только исполняемые генераторы. Снимок для полного
+  // сброса собираем здесь, пока таблицы голосов доступны главному потоку.
+  for (const auto& [id, slot] : slots) {
+    if (!slot.generator) {
+      continue;
+    }
+
+    for (const ModuleSlots& voice : slot.generator->getVoiceSlots()) {
+      for (const auto& [member, state] : voice) {
+        plan->voiceProcessors.push_back(state.processor.get());
+      }
+    }
+  }
+
   for (auto& [id, values] : bases) {
     plan->bases.emplace(id, values);
   }
