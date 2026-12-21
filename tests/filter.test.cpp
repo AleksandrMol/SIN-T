@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <numbers>
@@ -8,6 +10,7 @@
 #include "../engine/effect/effect.h"
 #include "../engine/filter/filter.h"
 #include "../engine/filter/filterProcessor.h"
+#include "./allocationCounter.h"
 
 namespace {
   constexpr float SAMPLE_RATE = 48000.0f;
@@ -365,4 +368,156 @@ TEST_CASE("Кривая для экрана совпадает со звуком
   CHECK(read.order == 4);
   CHECK(read.cutoff == 500.0f);
   CHECK(read.mix == 100.0f);
+}
+
+namespace {
+  struct FilterStream {
+    FilterProcessor processor;
+    std::array<ParameterRamp, 8> parameters{};
+    VoiceContext voice = { REFERENCE_PITCH, 1.0f, 0.0f, true };
+    AudioBuffer input{};
+    AudioBuffer output{};
+
+    FilterStream() {
+      processor.prepare(SAMPLE_RATE);
+      processor.reset();
+      parameters[CUTOFF] = { CUTOFF_HZ, CUTOFF_HZ };
+      parameters[RES] = { 100, 100 };
+      parameters[MIX] = { 100, 100 };
+      parameters[LEVEL] = { 100, 100 };
+    }
+
+    void run(FILTER_TYPE type, uint32_t order, uint32_t frames = MAX_CHUNK_FRAMES) {
+      parameters[TYPE].end = (float)type;
+      parameters[SLOPE].end = (float)(order - 1);
+      const AudioBuffer* inputs[] = { &input };
+      AudioBuffer* outputs[] = { &output };
+
+      processor.process({
+        .frames = frames,
+        .rampOffset = 0,
+        .rampFrames = frames,
+        .inputCount = 1,
+        .outputCount = 1,
+        .inputs = inputs,
+        .outputs = outputs,
+        .parameters = parameters.data(),
+        .voice = &voice,
+        .subgraph = nullptr,
+      });
+    }
+  };
+}
+
+TEST_CASE("A-032: смена типа и крутизны на резонансе продолжает прежний сигнал") {
+  using enum FILTER_TYPE;
+  float baseline = 0;
+  float high = 0;
+  float steep = 0;
+  float shallow = 0;
+
+  for (int phase = 0; phase < 48; phase++) {
+    FilterStream stream;
+    for (int start = 0; start <= 6144; start += MAX_CHUNK_FRAMES) {
+      for (uint32_t i = 0; i < MAX_CHUNK_FRAMES; i++) {
+        stream.input.left[i] = (float)std::sin(2 * std::numbers::pi * ((start + phase + i) % 48) / 48);
+      }
+
+      if (start < 6144) {
+        stream.run(LOW_PASS, 2);
+      }
+    }
+
+    const auto jump = [&](FILTER_TYPE type, uint32_t order) {
+      FilterStream copy = stream;
+      copy.run(type, order);
+      return std::fabs(copy.output.left[0] - stream.output.left.back());
+    };
+
+    baseline = std::max(baseline, jump(LOW_PASS, 2));
+    high = std::max(high, jump(HIGH_PASS, 2));
+    steep = std::max(steep, jump(HIGH_PASS, 8));
+    shallow = std::max(shallow, jump(LOW_PASS, 1));
+  }
+
+  REQUIRE(baseline > 2.5f);
+  CHECK(high == baseline);
+  CHECK(steep == baseline);
+  CHECK(shallow == baseline);
+}
+
+TEST_CASE("A-032: повторная правка фильтра во время перехода не обрывает звук") {
+  using enum FILTER_TYPE;
+  const auto render = [](uint32_t block) {
+    FilterStream stream;
+    stream.parameters[RES] = {};
+    stream.input.left.fill(1);
+    stream.input.right.fill(-1);
+    std::vector<float> result;
+
+    const auto play = [&](FILTER_TYPE type, uint32_t order, uint32_t frames) {
+      for (uint32_t start = 0; start < frames; start += block) {
+        const uint32_t count = std::min(block, frames - start);
+        stream.run(type, order, count);
+        for (uint32_t i = 0; i < count; i++) {
+          CHECK(stream.output.right[i] == -stream.output.left[i]);
+          result.push_back(stream.output.left[i]);
+        }
+      }
+    };
+
+    play(LOW_PASS, 2, 1024);
+    play(HIGH_PASS, 2, 192);
+    play(BAND_PASS, 4, 32);
+    play(LOW_PASS, 1, 1200);
+    return result;
+  };
+
+  const auto signal = render(32);
+  CHECK(signal == render(7));
+  float largest = 0;
+  for (size_t i = 1024; i < signal.size(); i++) {
+    largest = std::max(largest, std::fabs(signal[i] - signal[i - 1]));
+  }
+
+  CHECK(largest < 0.01f);
+  CHECK(signal[1024 + 192] == doctest::Approx(0.6f));
+  CHECK(signal.back() == doctest::Approx(1.0f));
+}
+
+TEST_CASE("A-032: при 44,1 кГц переход фильтра длится 441 кадр и не требует памяти в аудиопотоке") {
+  using enum FILTER_TYPE;
+  FilterStream oldPath;
+  oldPath.processor.prepare(44100);
+  oldPath.input.left.fill(1);
+  oldPath.parameters[MIX] = { 60, 60 };
+  for (int step = 0; step < 32; step++) {
+    oldPath.run(BAND_PASS, 3);
+  }
+
+  FilterStream changing = oldPath;
+  FilterStream newPath = oldPath;
+  newPath.processor.reset();
+  for (uint32_t start = 0; start < 512; start += MAX_CHUNK_FRAMES) {
+    oldPath.input.left[0] = newPath.input.left[0] = changing.input.left[0] = -1;
+    oldPath.run(BAND_PASS, 3);
+    newPath.run(NOTCH, 8);
+    const size_t before = getThreadMemoryOperations();
+    changing.run(NOTCH, 8);
+    const size_t after = getThreadMemoryOperations();
+    REQUIRE(after == before);
+
+    for (uint32_t frame = 0; frame < MAX_CHUNK_FRAMES; frame++) {
+      const float weight = std::min(1.0f, (float)(start + frame) / 441);
+      const float expected = std::lerp(oldPath.output.left[frame], newPath.output.left[frame], weight);
+      REQUIRE(changing.output.left[frame] == doctest::Approx(expected).epsilon(1e-6));
+    }
+  }
+
+  changing.run(LOW_PASS, 1);
+  changing.processor.reset();
+  newPath.processor.reset();
+  changing.run(HIGH_PASS, 5);
+  newPath.run(HIGH_PASS, 5);
+  CHECK(changing.output.left == newPath.output.left);
 }

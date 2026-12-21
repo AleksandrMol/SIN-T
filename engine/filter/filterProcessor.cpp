@@ -240,12 +240,19 @@ float getButterworthDamping(uint32_t order, uint32_t stage) {
 void FilterProcessor::prepare(float sampleRate) {
   this->sampleRate = sampleRate;
 
-  for (Channel& channel : this->channels) {
-    channel.legacy.setSampleRate(sampleRate);
+  this->fadeFrames = std::max(1u, (uint32_t)std::lround(sampleRate * 0.01f));
+  this->reset();
+
+  for (Path& path : this->paths) {
+    for (Channel& channel : path.channels) {
+      channel.legacy.setSampleRate(sampleRate);
+    }
   }
 }
 
-void FilterProcessor::reset() {
+void FilterProcessor::Path::reset() {
+  this->order = 0;
+
   for (Channel& channel : this->channels) {
     channel.legacy.reset();
     channel.onePole.reset();
@@ -256,14 +263,68 @@ void FilterProcessor::reset() {
   }
 }
 
+void FilterProcessor::reset() {
+  this->fadeLeft = 0;
+  this->paths[this->current].reset();
+}
+
 void FilterProcessor::process(const ProcessChunk& chunk) {
-  const ParameterRamp& cutoff = chunk.parameters[PARAM_CUTOFF];
-  const ParameterRamp& res = chunk.parameters[PARAM_RES];
   const auto type = (FILTER_TYPE)std::clamp((int)chunk.parameters[PARAM_TYPE].end, 0, 3);
   const uint32_t order = std::clamp((uint32_t)chunk.parameters[PARAM_SLOPE].end, 0u, MAX_FILTER_ORDER - 1) + 1;
+  AudioBuffer& output = *chunk.outputs[0];
+  uint32_t start = 0;
+
+  while (start < chunk.frames) {
+    Path& active = this->paths[this->current];
+    if (active.order == 0) {
+      active.type = type;
+      active.order = order;
+    }
+
+    // Доводим начатый переход до конца, затем берём последнюю настройку.
+    // Даже при частой автоматизации нужны только две независимые истории.
+    Path& next = this->paths[1 - this->current];
+    if (!this->fadeLeft && (active.type != type || active.order != order)) {
+      next.reset();
+      next.type = type;
+      next.order = order;
+      this->fadeLeft = this->fadeFrames;
+    }
+
+    if (!this->fadeLeft) {
+      this->processWet(active, chunk, output, start, chunk.frames);
+      break;
+    }
+
+    AudioBuffer incoming;
+    const uint32_t end = std::min(chunk.frames, start + this->fadeLeft);
+    this->processWet(active, chunk, output, start, end);
+    this->processWet(next, chunk, incoming, start, end);
+
+    for (uint32_t frame = start; frame < end; frame++) {
+      const float weight = (float)(this->fadeFrames - this->fadeLeft) / (float)this->fadeFrames;
+      output.left[frame] += weight * (incoming.left[frame] - output.left[frame]);
+      output.right[frame] += weight * (incoming.right[frame] - output.right[frame]);
+      this->fadeLeft--;
+    }
+
+    if (!this->fadeLeft) {
+      this->current = 1 - this->current;
+    }
+
+    start = end;
+  }
+
+  mixEffectOutput(chunk, PARAM_MIX, *chunk.inputs[0], output);
+}
+
+void FilterProcessor::processWet(Path& path, const ProcessChunk& chunk, AudioBuffer& output, uint32_t start, uint32_t end) {
+  const FILTER_TYPE type = path.type;
+  const uint32_t order = path.order;
+  const ParameterRamp& cutoff = chunk.parameters[PARAM_CUTOFF];
+  const ParameterRamp& res = chunk.parameters[PARAM_RES];
   const bool isKeytracked = chunk.parameters[PARAM_KEYTRACK].end >= 0.5f;
   const AudioBuffer& input = *chunk.inputs[0];
-  AudioBuffer& output = *chunk.outputs[0];
 
   // LP и HP — фильтр Баттерворта порядка order, BP и Notch — order одинаковых звеньев (D-111)
   const bool isBand = type == FILTER_TYPE::BAND_PASS || type == FILTER_TYPE::NOTCH;
@@ -273,26 +334,6 @@ void FilterProcessor::process(const ProcessChunk& chunk) {
 
   // Звено первого порядка резонировать не может: резонанс у 6 дБ/окт — подъём на срезе отдельным звеном (D-113)
   const bool hasBell = !isBand && order == 1;
-
-  // Звенья, которые сейчас не нужны, очищаются: при включении они начнут с тишины
-  if (type != this->lastType || order != this->lastOrder) {
-    for (Channel& channel : this->channels) {
-      if (!isLegacy) {
-        channel.legacy.reset();
-      }
-
-      if (!hasOnePole) {
-        channel.onePole.reset();
-      }
-
-      for (uint32_t stage = stageCount; stage < MAX_FILTER_ORDER; stage++) {
-        channel.stages[stage].reset();
-      }
-    }
-
-    this->lastType = type;
-    this->lastOrder = order;
-  }
 
   // Срез идёт за нотой октава в октаву: ручка × частота ноты / 40 Гц (D-114). Вне голоса ноты нет, срез прежний
   const bool isTracking = isKeytracked && chunk.voice->isVoice;
@@ -305,7 +346,7 @@ void FilterProcessor::process(const ProcessChunk& chunk) {
 
   // Тангенс и экспонента считаются только на концах куска, между ними значения интерполируются
   const ParameterRamp alpha = isLegacy
-    ? ParameterRamp{ this->channels[0].legacy.getAlpha(frequency.start), this->channels[0].legacy.getAlpha(frequency.end) }
+    ? ParameterRamp{ path.channels[0].legacy.getAlpha(frequency.start), path.channels[0].legacy.getAlpha(frequency.end) }
     : ParameterRamp{ 0.0f, 0.0f };
   const ParameterRamp gain = stageCount > 0 || hasOnePole || hasBell
     ? ParameterRamp{ toSvfGain(frequency.start, this->sampleRate), toSvfGain(frequency.end, this->sampleRate) }
@@ -333,7 +374,7 @@ void FilterProcessor::process(const ProcessChunk& chunk) {
 
   std::array<SvfCoefficients, MAX_FILTER_ORDER> coefficients{};
 
-  for (uint32_t frame = 0; frame < chunk.frames; frame++) {
+  for (uint32_t frame = start; frame < end; frame++) {
     const float g = chunk.at(gain, frame);
     const float kRes = chunk.at(resonantDamping, frame);
 
@@ -351,7 +392,7 @@ void FilterProcessor::process(const ProcessChunk& chunk) {
     const float bellGain = hasBell ? chunk.at(bellBandGain, frame) : 0.0f;
 
     for (uint32_t index = 0; index < 2; index++) {
-      Channel& channel = this->channels[index];
+      Channel& channel = path.channels[index];
       float value = index == 0 ? input.left[frame] : input.right[frame];
 
       if (isLegacy) {
@@ -377,6 +418,4 @@ void FilterProcessor::process(const ProcessChunk& chunk) {
       (index == 0 ? output.left[frame] : output.right[frame]) = value;
     }
   }
-
-  mixEffectOutput(chunk, PARAM_MIX, input, output);
 }

@@ -74,10 +74,19 @@ class FilterProcessor : public ModuleProcessor {
       std::array<Svf, MAX_FILTER_ORDER> stages;
     };
 
-    std::array<Channel, 2> channels;
-    float sampleRate = 44100.0f;
+    struct Path {
+      std::array<Channel, 2> channels;
+      FILTER_TYPE type = FILTER_TYPE::LOW_PASS;
+      uint32_t order = 0;
 
-    // Тип и порядок прошлого куска: при смене неиспользуемые звенья очищаются
-    FILTER_TYPE lastType = FILTER_TYPE::LOW_PASS;
-    uint32_t lastOrder = 0;
+      void reset();
+    };
+
+    std::array<Path, 2> paths;
+    float sampleRate = 44100.0f;
+    uint32_t current = 0;
+    uint32_t fadeFrames = 441;
+    uint32_t fadeLeft = 0;
+
+    void processWet(Path& path, const ProcessChunk& chunk, AudioBuffer& output, uint32_t start, uint32_t end);
 };
