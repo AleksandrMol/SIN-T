@@ -781,3 +781,106 @@ TEST_CASE("A-035: Engine завершает Hold на нужном шаге се
     }
   }
 }
+
+TEST_CASE("A-037: первая нота после Sync получает переведённый Attack сразу") {
+  for (const bool host : { false, true }) {
+    for (const bool synced : { false, true }) {
+      CAPTURE(host);
+      CAPTURE(synced);
+      ReadoutFixture fixture;
+      const auto [generator, osc] = fixture.addGenerator();
+      const ModuleId env = fixture.add("env", generator);
+      fixture.route(env, osc, "level");
+      fixture.set(env, "sync", synced ? 0.0f : 1.0f);
+      fixture.set(env, "attack", synced ? envTime("attack", 1.0f / 96) : envStep("attack", "1/128T"));
+      fixture.set(env, "sustain", 1.0f);
+      if (host) {
+        fixture.engine.setSlotTargets({ { env, 8 } });
+      }
+
+      fixture.apply();
+      fixture.engine.setLive(true);
+      fixture.run(1024);
+
+      const float mode = synced ? 1.0f : 0.0f;
+      if (host) {
+        fixture.engine.setSlot(0, mode);
+      } else {
+        REQUIRE(fixture.model->apply(SetTimeSync{ env, "sync", mode, 120.0f }).has_value());
+        fixture.apply();
+      }
+
+      fixture.engine.noteOn(note(KEY_C4), 1.0f);
+      // 1/128T при 120 BPM занимает 500 кадров.
+      fixture.run(32);
+      CHECK(fixture.read(env, ENV_VALUE_READOUT) == doctest::Approx(32.0f / 500));
+      fixture.run(448);
+      CHECK(fixture.read(env, ENV_VALUE_READOUT) == doctest::Approx(480.0f / 500));
+      fixture.run(32);
+      CHECK(fixture.read(env, ENV_VALUE_READOUT) == 1.0f);
+    }
+  }
+}
+
+TEST_CASE("A-037: при смене Sync работающий LFO сохраняет частоту 2 Гц") {
+  ReadoutFixture fixture;
+  const auto [generator, osc] = fixture.addGenerator();
+  const ModuleId lfo = fixture.add("lfo");
+  fixture.route(lfo, osc, "level");
+  fixture.engine.setSlotTargets({ { lfo, 2 }, { lfo, 1 } });
+  fixture.apply();
+  fixture.engine.setLive(true);
+  fixture.run(960);
+  CHECK(fixture.read(lfo, LFO_PHASE_READOUT) == doctest::Approx(0.04f));
+  fixture.engine.setSlot(0, 1.0f);
+  fixture.run(480);
+  CHECK(fixture.read(lfo, LFO_PHASE_READOUT) == doctest::Approx(0.06f));
+  REQUIRE(fixture.model->apply(SetTimeSync{ lfo, "sync", 1.0f, 120.0f }).has_value());
+  fixture.apply();
+  REQUIRE(fixture.model->apply(SetTimeSync{ lfo, "sync", 0.0f, 120.0f }).has_value());
+  fixture.apply();
+  fixture.run(480);
+  CHECK(fixture.read(lfo, LFO_PHASE_READOUT) == doctest::Approx(0.08f));
+}
+
+TEST_CASE_FIXTURE(ReadoutFixture, "A-037: после Sync вклад Velocity в Attack применяется к новой базе") {
+  const auto [generator, osc] = this->addGenerator();
+  const ModuleId env = this->add("env", generator);
+  this->route(env, osc, "level");
+  REQUIRE(this->model->apply(AddRoute{ { { generator, "velocity" }, { env, "attack" }, 0.25f } }).has_value());
+  this->set(env, "sync", 1.0f);
+  this->set(env, "attack", envStep("attack", "1/128T"));
+  this->apply();
+  this->engine.setLive(true);
+  this->run(1024);
+  REQUIRE(this->model->apply(SetTimeSync{ env, "sync", 0.0f, 120.0f }).has_value());
+  this->apply();
+  this->engine.noteOn(note(KEY_C4), 1.0f);
+  this->run(32);
+
+  // На логарифмической шкале 1 мс…10 с четверть диапазона увеличивает время в 10 раз.
+  CHECK(this->read(env, ENV_VALUE_READOUT) == doctest::Approx(32.0f / 5000));
+}
+
+TEST_CASE_FIXTURE(ReadoutFixture, "A-037: частые переключения Sync не меняют фазу LFO (стресс-тест)") {
+  const auto [generator, osc] = this->addGenerator();
+  const ModuleId lfo = this->add("lfo");
+  this->route(lfo, osc, "level");
+  this->apply();
+  this->engine.setLive(true);
+  SynthModel synced = *this->model;
+  REQUIRE(synced.apply(SetTimeSync{ lfo, "sync", 1.0f, 120.0f }).has_value());
+
+  std::thread audio([&] {
+    this->run(320000);
+  });
+
+  for (int repeat = 0; repeat < 1000; repeat++) {
+    this->engine.applyModel(synced);
+    this->apply();
+  }
+
+  audio.join();
+  // Обе шкалы задают 2 Гц, за 320000 кадров проходят 13 и 1/3 периода.
+  CHECK(this->read(lfo, LFO_PHASE_READOUT) == doctest::Approx(1.0f / 3).epsilon(1e-5));
+}

@@ -102,24 +102,29 @@ ExecutionPlan* Engine::buildPlan(const SynthModel& scheme, const TransitionFades
     }
   }
 
-  for (uint32_t slot = 0; slot < compiled->slotTargets.size(); slot++) {
-    const auto& target = compiled->slotTargets[slot];
-    const auto* base = findBase(compiled.get(), target.module, target.parameter);
+  // Редактор переключает режим и у модулей без слота автоматизации.
+  size_t count = 0;
+  for (auto& [id, values] : compiled->bases) {
+    count += values.size();
 
-    if (!base || !base->descriptor->isStepped) {
-      continue;
-    }
-
-    for (BaseValue& time : compiled->bases.at(target.module)) {
+    for (BaseValue& time : values) {
       const auto& scale = time.descriptor->timeScale;
+      if (!scale) {
+        continue;
+      }
 
-      if (scale && scale->syncKey == base->descriptor->key) {
-        const auto id = timeSlots.find(&time);
+      for (const BaseValue& sync : values) {
+        if (sync.descriptor->key == scale->syncKey) {
+          const auto slot = timeSlots.find(&time);
 
-        compiled->timeTargets[slot].push_back({ &time, id == timeSlots.end() ? std::nullopt : std::optional(id->second) });
+          compiled->timeTargets[&sync].push_back({ &time, slot == timeSlots.end() ? std::nullopt : std::optional(slot->second) });
+          break;
+        }
       }
     }
   }
+
+  compiled->requestSnapshot.resize(count);
 
   return this->exchange.adopt(std::move(compiled));
 }
@@ -219,6 +224,8 @@ bool Engine::takeUpdateRequest() {
  * Параметры идут мимо плана. Модуль, которого ещё нет в движке, получит значение при создании
  */
 void Engine::sendParameters(const SynthModel& model) {
+  bool changed = false;
+
   for (const auto& [id, module] : model.getModules()) {
     const ModuleInstance* before = this->desired->findModule(id);
     const auto values = this->bases.find(id);
@@ -231,10 +238,19 @@ void Engine::sendParameters(const SynthModel& model) {
       const float value = module.parameters.at(base.descriptor->key);
 
       if (value != before->parameters.at(base.descriptor->key)) {
-        base.requested.store(toNormalized(*base.descriptor, value), std::memory_order_relaxed);
-        this->hasParameterRequests.store(true, std::memory_order_release);
+        if (!changed) {
+          this->parameterRevision.fetch_add(1, std::memory_order_relaxed);
+          changed = true;
+        }
+
+        base.requested.store(toNormalized(*base.descriptor, value), std::memory_order_release);
       }
     }
+  }
+
+  if (changed) {
+    this->parameterRevision.fetch_add(1, std::memory_order_release);
+    this->hasParameterRequests.store(true, std::memory_order_release);
   }
 }
 
@@ -590,7 +606,7 @@ void Engine::setSlot(uint32_t slot, float normalized, SlotInbox* inbox) {
 
   // Переводим целевое положение, пока ещё известен порядок событий. Главный
   // поток может проснуться после нескольких смен режима (D-056, D-161).
-  const auto times = source->timeTargets.find(slot);
+  const auto times = source->timeTargets.find(base);
 
   if (times == source->timeTargets.end()) {
     return;
@@ -651,9 +667,27 @@ void Engine::smoothBase(BaseValue& base, float target) {
 }
 
 void Engine::readParameterRequests() {
+  // Sync и пересчитанные времена должны попасть на один шаг. При пересечении с
+  // записью откладываем чтение до следующего шага, не ждём главный поток.
+  const uint64_t revision = this->parameterRevision.load(std::memory_order_acquire);
+  auto& snapshot = this->plan->requestSnapshot;
+  size_t index = 0;
+
+  for (const auto& [id, values] : this->plan->bases) {
+    for (const BaseValue& base : values) {
+      snapshot[index++] = base.requested.load(std::memory_order_acquire);
+    }
+  }
+
+  if (revision % 2 != 0 || revision != this->parameterRevision.load(std::memory_order_relaxed)) {
+    this->hasParameterRequests.store(true, std::memory_order_release);
+    return;
+  }
+
+  index = 0;
   for (auto& [id, values] : this->plan->bases) {
     for (BaseValue& base : values) {
-      const float requested = base.requested.load(std::memory_order_relaxed);
+      const float requested = snapshot[index++];
 
       if (requested != base.target) {
         this->smoothBase(base, requested);
@@ -668,6 +702,16 @@ void Engine::advanceBases() {
   }
 
   this->isSmoothing = false;
+
+  // Между положениями в разных шкалах нет осмысленных промежуточных значений.
+  // Все цели уже известны, включая явную автоматизацию времени (D-161).
+  for (const auto& [sync, times] : this->plan->timeTargets) {
+    if ((sync->value >= 0.5f) != (sync->target >= 0.5f)) {
+      for (const TimeTarget& time : times) {
+        time.base->step = 1.0f;
+      }
+    }
+  }
 
   for (auto& [id, values] : this->plan->bases) {
     for (BaseValue& base : values) {

@@ -147,7 +147,8 @@ struct ExecutionPlan {
   // Адреса значений в узлах map стабильны. После компиляции их меняет только аудиопоток.
   std::map<const float*, float> previousVoiceOutputs;
   std::vector<SlotTarget> slotTargets; // Куда ведут слоты хоста: аудиопоток не видит таблицу модели (D-011)
-  std::map<uint32_t, std::vector<TimeTarget>> timeTargets; // Слот Sync → зависимые времена (D-161)
+  std::vector<float> requestSnapshot; // Буфер аудиопотока в порядке обхода bases
+  std::map<const BaseValue*, std::vector<TimeTarget>> timeTargets; // База Sync → зависимые времена (D-161)
   std::vector<ReadoutTarget> idleReadouts; // Показания модулей, которые план не исполняет: с ним они встают в покой
 
   std::map<Connection, PlanFade> wireFades;

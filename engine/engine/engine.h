@@ -162,6 +162,7 @@ class Engine {
 
     // Общие для потоков
     std::atomic<bool> hasParameterRequests = false;
+    std::atomic<uint64_t> parameterRevision = 0; // Нечётная, пока главный поток публикует параметры
     std::atomic<uint64_t> settledGeneration = 0; // Поколение плана, переход которого окончен
     std::atomic<bool> isUpdateRequested = false;
 
