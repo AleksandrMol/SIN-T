@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "../amp/ampProcessor.h"
 #include "../effect/effect.h"
 #include "../generator/generatorProcessor.h"
 #include "../macros/macrosProcessor.h"
@@ -395,12 +396,15 @@ namespace {
       }
     }
 
+    std::map<ModuleId, size_t> stepIndices;
     for (const ModuleId id : sortModules(model, reachable)) {
       const ModuleInstance* module = model.findModule(id);
       const ModuleDescriptor* descriptor = module->descriptor;
       const bool isOutput = id == outputId;
 
+      stepIndices.emplace(id, graph.steps.size());
       PlanStep step = {
+        .isAmp = module->enabled && descriptor == &AMP_DESCRIPTOR,
         .mixes = {},
         .inputs = {},
         .outputs = outputs[id],
@@ -425,12 +429,15 @@ namespace {
         ModuleSlot* slot = isOutput ? nullptr : &voices[voice]->at(id);
         ModuleProcessor* processor = slot ? slot->processor.get() : nullptr;
 
-        if (module->enabled && dynamic_cast<EffectProcessor*>(processor)) {
+        const auto* effect = module->enabled ? dynamic_cast<EffectProcessor*>(processor) : nullptr;
+        if (effect) {
           plan.effects.emplace(processor, staysConnected);
+          graph.canHaveTail = graph.canHaveTail || effect->canHaveTail();
         }
 
         graph.voices[voice].push_back({
           .processor = module->enabled ? processor : &graph.bypass,
+          .effect = effect,
           .parameters = slot ? slot->parameters.data() : nullptr,
           .readouts = cells,
         });
@@ -463,6 +470,7 @@ namespace {
 
       for (const Connection& connection : model.getConnections()) {
         if (connection.toModule == id) {
+          step.predecessors.push_back(stepIndices.at(connection.fromModule));
           const ModuleDescriptor* from = model.findModule(connection.fromModule)->descriptor;
 
           sources[findPortIndex(descriptor->inputs, connection.toPort)].push_back({
@@ -490,6 +498,9 @@ namespace {
       }
 
       graph.steps.push_back(std::move(step));
+    }
+    if (graph.canHaveTail) {
+      graph.tailAtStep.resize(graph.steps.size());
     }
   }
 }
@@ -614,12 +625,42 @@ std::unique_ptr<ExecutionPlan> compilePlan(
   return plan;
 }
 
+// Проверяем граф в порядке обработки. Отдельная заглушенная ветка
+// не должна удерживать голос, если до выхода её повторы уже не дойдут.
+bool GraphPlan::hasTail(uint32_t voice) const {
+  if (!this->canHaveTail) {
+    return false;
+  }
+
+  for (size_t index = 0; index < this->steps.size(); ++index) {
+    const auto& step = this->steps[index];
+    const auto& binding = this->voices[voice][index];
+    const bool incoming = std::ranges::any_of(step.predecessors, [&](size_t from) {
+      return this->tailAtStep[from] != 0;
+    });
+    bool audible = incoming;
+    if (binding.effect) {
+      audible = binding.effect->carriesTail(binding.parameters, incoming);
+    } else if (step.isAmp) {
+      const auto& gain = binding.parameters[0];
+      audible = incoming && (gain.start > 0 || gain.end > 0);
+    }
+    if (step.wet) {
+      audible = (audible && (step.wet->start > 0 || step.wet->end > 0))
+        || (incoming && (step.wet->start < 1 || step.wet->end < 1));
+    }
+    this->tailAtStep[index] = audible;
+  }
+  return this->tailAtStep.back() != 0;
+}
+
 void runGraph(
   const GraphPlan& graph,
   uint32_t voice,
   const ChunkSpan& span,
   const VoiceContext& context,
-  bool isReadoutVoice
+  bool isReadoutVoice,
+  std::span<const float> sourceGain
 ) {
   const std::vector<StepBinding>& bindings = graph.voices[voice];
 
@@ -629,6 +670,15 @@ void runGraph(
 
     for (const PlanMix& mix : step.mixes) {
       mixInputs(mix, span);
+    }
+
+    const bool fadeSource = !sourceGain.empty() && step.inputs.empty();
+    if (fadeSource && sourceGain.front() == 0) {
+      for (AudioBuffer* output : step.outputs) {
+        std::fill_n(output->left.begin(), span.frames, 0.0f);
+        std::fill_n(output->right.begin(), span.frames, 0.0f);
+      }
+      continue;
     }
 
     if (binding.processor) {
@@ -649,6 +699,14 @@ void runGraph(
 
     if (step.wet) {
       blendBypass(step, span);
+    }
+    if (fadeSource) {
+      for (AudioBuffer* output : step.outputs) {
+        for (uint32_t frame = 0; frame < span.frames; ++frame) {
+          output->left[frame] *= sourceGain[frame];
+          output->right[frame] *= sourceGain[frame];
+        }
+      }
     }
   }
 }

@@ -83,8 +83,19 @@ void DelayProcessor::prepare(float sampleRate) {
 
 void DelayProcessor::Line::reset() {
   next = valid = remaining = 0;
+  quietFrames = samples.size();
   current = target = 0;
   blending = false;
+}
+
+// Возраст последней слышимой записи в сэмплах внутренней частоты.
+// Во время перехода звук может появиться с обеих позиций чтения.
+bool DelayProcessor::Line::pending() const {
+  return quietFrames < std::max(current, target);
+}
+
+bool DelayProcessor::hasTail() const {
+  return left.pending() || right.pending();
 }
 
 void DelayProcessor::reset() {
@@ -127,6 +138,7 @@ float DelayProcessor::Line::tap(unsigned advance, unsigned duration) const {
 
 void DelayProcessor::Line::write(float value) {
   samples[next] = limitLoop(value);
+  quietFrames = std::abs(value) > 1e-5f ? 0 : std::min(quietFrames + 1, samples.size());
   valid = std::min(valid + 1, samples.size());
   if (++next == samples.size()) {
     next = 0;

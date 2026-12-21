@@ -1426,3 +1426,127 @@ TEST_CASE_FIXTURE(PolyFixture, "События и обработка голос�
 
   CHECK(getAllocationCount() == before);
 }
+
+namespace {
+  struct TailFixture : PolyFixture {
+    ModuleId generator = add("generator");
+    ModuleId osc = addSine(generator);
+    ModuleId delay = add("delay", generator);
+    ModuleId lfo = add("lfo", generator);
+
+    TailFixture() {
+      set(generator, "polyphony", 1);
+      set(delay, "mix", 100);
+      set(delay, "feedback", 100);
+      set(delay, "sync", 0);
+      set(delay, "timeL", 1); // Одна секунда в голосе
+      connect(generator, model->getOutputId());
+      REQUIRE(model->apply(AddRoute{ { { lfo, "out" }, { osc, "level" }, 0 } }).has_value());
+    }
+
+    void play(uint32_t block = 128) {
+      apply();
+      engine.noteOn(note(KEY_A4), 1);
+      run(1001, block);
+      REQUIRE(engine.readReadout(lfo, "phase").value() >= 0);
+      engine.noteOff(note(KEY_A4));
+    }
+  };
+}
+
+TEST_CASE("D-164: эхо без ENV доигрывает через секунду, источник затихает, перехват очищает линию") {
+  const auto render = [](uint32_t block) {
+    TailFixture fixture;
+    fixture.connect(fixture.osc, fixture.delay);
+    fixture.connect(fixture.delay, fixture.getVoiceOutput(fixture.generator));
+    fixture.play(block);
+    fixture.run(48000 - 1001, block);
+    const auto first = fixture.run(2000, block);
+    CHECK(peak(first) > 0.1f);
+    CHECK(peak(fixture.run(46000 - 100, block)) < 1e-5f);
+    const auto second = fixture.run(1100, block);
+    CHECK(peak(second) > 0.1f);
+    fixture.engine.noteOn(note(KEY_A5), 1);
+    fixture.run(SETTLE_FRAMES, block);
+    CHECK(peak(fixture.run(47000, block)) == 0);
+    return first;
+  };
+  CHECK(render(7) == render(128));
+}
+
+TEST_CASE("D-164: хвост после Amp переживает Release, перед закрытым Amp голос освобождается") {
+  for (const bool after : { false, true }) {
+    CAPTURE(after);
+    TailFixture fixture;
+    const auto amp = fixture.add("amp", fixture.generator);
+    const auto env = fixture.add("env", fixture.generator);
+    fixture.set(amp, "gain", 0);
+    REQUIRE(fixture.model->apply(AddRoute{ { { env, "out" }, { amp, "gain" }, 1 } }).has_value());
+    fixture.connect(fixture.osc, after ? amp : fixture.delay);
+    fixture.connect(after ? amp : fixture.delay, after ? fixture.delay : amp);
+    fixture.connect(after ? fixture.delay : amp, fixture.getVoiceOutput(fixture.generator));
+    fixture.play();
+    fixture.run(47000);
+    CHECK((peak(fixture.run(4096)) > 0.01f) == after);
+    CHECK((fixture.engine.readReadout(fixture.lfo, "phase").value() >= 0) == after);
+  }
+}
+
+TEST_CASE("D-164: конечный хвост освобождает голос без операций с памятью") {
+  TailFixture fixture;
+  fixture.set(fixture.delay, "feedback", 0);
+  fixture.connect(fixture.osc, fixture.delay);
+  fixture.connect(fixture.delay, fixture.getVoiceOutput(fixture.generator));
+  fixture.play();
+  Samples left(53000), right(53000);
+  const auto before = getThreadMemoryOperations();
+  fixture.engine.process(left.data(), right.data(), (uint32_t)left.size());
+  CHECK(getThreadMemoryOperations() == before);
+  CHECK(peak(left) > 0.1f);
+  CHECK(fixture.engine.readReadout(fixture.lfo, "phase").value() < 0);
+}
+
+TEST_CASE("D-164: второй путь мимо закрытого Amp сохраняет хвост, choke его завершает") {
+  TailFixture fixture;
+  const auto amp = fixture.add("amp", fixture.generator);
+  fixture.set(amp, "gain", 0);
+  fixture.connect(fixture.osc, fixture.delay);
+  fixture.connect(fixture.delay, amp);
+  fixture.connect(amp, fixture.getVoiceOutput(fixture.generator));
+  fixture.connect(fixture.delay, fixture.getVoiceOutput(fixture.generator));
+  fixture.play();
+  fixture.run(47000);
+  CHECK(peak(fixture.run(256)) > 0.1f);
+  fixture.engine.choke(note(KEY_A4));
+  fixture.run(SETTLE_FRAMES);
+  CHECK(peak(fixture.run(49000)) == 0);
+}
+
+TEST_CASE("D-164: неслышимые бесконечные повторы освобождают голос") {
+  for (const auto* key : { "mix", "level" }) {
+    CAPTURE(key);
+    TailFixture fixture;
+    fixture.set(fixture.delay, key, 0);
+    fixture.connect(fixture.osc, fixture.delay);
+    fixture.connect(fixture.delay, fixture.getVoiceOutput(fixture.generator));
+    fixture.play();
+    fixture.run(2000);
+    CHECK(fixture.engine.readReadout(fixture.lfo, "phase").value() < 0);
+  }
+}
+
+TEST_CASE("D-164: пауза до первого эха во время длинного Release не завершает голос") {
+  TailFixture fixture;
+  const auto amp = fixture.add("amp", fixture.generator);
+  const auto env = fixture.add("env", fixture.generator);
+  const auto& scale = *findByKey(fixture.model->findModule(env)->descriptor->parameters, "release")->timeScale;
+  fixture.set(env, "release", fromSeconds(scale, 0.8f));
+  fixture.set(amp, "gain", 0);
+  REQUIRE(fixture.model->apply(AddRoute{ { { env, "out" }, { amp, "gain" }, 1 } }).has_value());
+  fixture.connect(fixture.osc, amp);
+  fixture.connect(amp, fixture.delay);
+  fixture.connect(fixture.delay, fixture.getVoiceOutput(fixture.generator));
+  fixture.play();
+  fixture.run(47000);
+  CHECK(peak(fixture.run(2048)) > 0.1f);
+}

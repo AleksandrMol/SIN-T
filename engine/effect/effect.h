@@ -33,6 +33,12 @@ class EffectProcessor : public ModuleProcessor {
   public:
     void process(const ProcessChunk& chunk) final;
 
+    // D-164. Первое свойство постоянно и читается при сборке плана.
+    // Состояние хвоста проверяет только аудиопоток.
+    virtual bool canHaveTail() const { return false; }
+    virtual bool hasTail() const { return false; }
+    bool carriesTail(const ParameterRamp* parameters, bool incoming) const;
+
   protected:
     explicit EffectProcessor(uint32_t mixIndex) : mixIndex(mixIndex) {}
     virtual void processEffect(const ProcessChunk& chunk) = 0;

@@ -13,6 +13,7 @@
 #include "../stubProcessor/stubProcessor.h"
 #include "../synthModel/synthModel.h"
 
+class EffectProcessor;
 class LfoProcessor;
 class GeneratorProcessor;
 class PlanExchange;
@@ -78,6 +79,8 @@ struct PlanMix {
  * Один шаг плана: соединения модуля. Общие для всех голосов графа
  */
 struct PlanStep {
+  std::vector<size_t> predecessors{}; // Шаги, с которых хвост может прийти на вход
+  bool isAmp = false;
   std::vector<PlanMix> mixes;
   std::vector<const AudioBuffer*> inputs;
   std::vector<AudioBuffer*> outputs;
@@ -90,6 +93,7 @@ struct PlanStep {
  */
 struct StepBinding {
   ModuleProcessor* processor;
+  const EffectProcessor* effect = nullptr;
   const ParameterRamp* parameters;
   ReadoutCell* readouts = nullptr; // Ячейки показаний модуля, если они есть
 };
@@ -99,6 +103,9 @@ struct StepBinding {
  * Голоса считаются по очереди, поэтому буферы у них общие, а свои только состояния модулей
  */
 struct GraphPlan {
+  bool canHaveTail = false;
+  mutable std::vector<uint8_t> tailAtStep; // Рабочий буфер аудиопотока, общий для последовательных голосов
+  bool hasTail(uint32_t voice) const;
   std::vector<LfoClockBinding> lfoClocks;
   std::vector<AudioBuffer> buffers; // Память всех буферов, на неё указывают шаги
   std::vector<PlanStep> steps;
@@ -241,5 +248,6 @@ void runGraph(
   uint32_t voice,
   const ChunkSpan& span,
   const VoiceContext& context,
-  bool isReadoutVoice = true
+  bool isReadoutVoice = true,
+  std::span<const float> sourceGain = {}
 );

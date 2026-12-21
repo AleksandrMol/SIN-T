@@ -86,6 +86,7 @@ void GeneratorProcessor::noteOn(
 
   this->velocities[slot] = velocity;
   this->silentFrames[slot] = 0;
+  this->sourceGain[slot] = 1.0f;
   this->segmentStarts[slot] = position;
 
   // Новая нота — самая поздняя: показания теперь пишет её голос (D-137)
@@ -146,7 +147,9 @@ void GeneratorProcessor::modulateVoices(const PlanGenerator& plan, const Modulat
 
     // Тишина считается только у отпущенных голосов. Проверка здесь, а не в process:
     // только граница сетки не зависит от буфера DAW
-    if (this->silentFrames[slot] >= this->silenceLimit) {
+    if (voices[slot].stage == VOICE_STAGE::RELEASED
+        && (this->silentFrames[slot] >= this->silenceLimit || this->sourceGain[slot] == 0)
+        && !plan.subgraph->hasTail(slot)) {
       this->pool.startFade(slot);
     }
 
@@ -232,9 +235,22 @@ void GeneratorProcessor::process(const ProcessChunk& chunk) {
       continue;
     }
 
-    // Конец всегда идёт через затухание: ENV мог стоять не на громкости (D-051)
-    if (voice.stage == VOICE_STAGE::RELEASED && this->areHoldersFinished(slot, *chunk.subgraph)) {
+    // D-164. После Release убираем возбуждение линии за 10 мс.
+    // При перехвате сохраняем достигнутый уровень источников, пока затихает весь голос.
+    float& gain = this->sourceGain[slot];
+    const bool finished = voice.stage == VOICE_STAGE::RELEASED && this->areHoldersFinished(slot, *chunk.subgraph);
+    if (finished && !chunk.subgraph->canHaveTail) {
       this->pool.startFade(slot);
+    }
+
+    std::array<float, MAX_CHUNK_FRAMES> gains;
+    std::span<const float> sourceEnvelope;
+    if (gain < 1 || (finished && chunk.subgraph->canHaveTail)) {
+      for (uint32_t frame = 0; frame < chunk.frames; ++frame) {
+        gains[frame] = gain;
+        gain = std::max(0.0f, gain - this->fadeStep);
+      }
+      sourceEnvelope = { gains.data(), chunk.frames };
     }
 
     const uint32_t segmentStart = this->segmentStarts[slot];
@@ -246,7 +262,7 @@ void GeneratorProcessor::process(const ProcessChunk& chunk) {
       .rampOffset = chunk.rampOffset - segmentStart,
       .rampFrames = MAX_CHUNK_FRAMES - segmentStart,
       .gridOffset = chunk.rampOffset,
-    }, context, (int)slot == last);
+    }, context, (int)slot == last, sourceEnvelope);
 
     const AudioBuffer& voiceOutput = *chunk.subgraph->output;
 

@@ -77,6 +77,7 @@ class GeneratorProcessor : public ModuleProcessor {
     std::vector<ModuleSlots> voiceSlots;
     std::vector<float> velocities; // Размером с предел голосов и не меняются: на них указывают планы
     std::vector<uint32_t> segmentStarts; // С какого положения сетки начат текущий участок голоса
+    std::array<float, MAX_VOICE_SLOTS> sourceGain{}; // Затухание источников при доигрывании эффектов
     std::vector<uint32_t> silentFrames; // Сколько сэмплов отпущенный голос уже тихий
     std::map<ModuleId, std::vector<float>> lastOutputs;
     float fadeStep = 0.0f;

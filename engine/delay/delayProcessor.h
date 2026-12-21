@@ -12,18 +12,22 @@ class DelayProcessor final : public EffectProcessor {
     explicit DelayProcessor(bool poly);
     void prepare(float sampleRate) override;
     void reset() override;
+    bool canHaveTail() const override { return true; }
+    bool hasTail() const override;
 
   private:
     struct Line {
       std::vector<float> samples;
       size_t next = 0;
       size_t valid = 0;
+      size_t quietFrames = 0;
       double current = 0;
       double target = 0;
       unsigned remaining = 0;
       bool blending = false;
 
       void reset();
+      bool pending() const;
       void move(double frames, bool crossfade, unsigned duration);
       float read(double delay) const;
       float tap(unsigned advance, unsigned duration) const;

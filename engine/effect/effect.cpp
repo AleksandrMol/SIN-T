@@ -82,6 +82,12 @@ void mixEffectOutput(const ProcessChunk& chunk, uint32_t firstParameter, const A
   }
 }
 
+bool EffectProcessor::carriesTail(const ParameterRamp* parameters, bool incoming) const {
+  const auto& mix = parameters[this->mixIndex];
+  const auto& level = parameters[this->mixIndex + 2];
+  return (level.start > 0 || level.end > 0) && (incoming || ((mix.start > 0 || mix.end > 0) && this->hasTail()));
+}
+
 void EffectProcessor::process(const ProcessChunk& chunk) {
   this->processEffect(chunk);
   mixEffectOutput(chunk, this->mixIndex, *chunk.inputs[0], *chunk.outputs[0]);
