@@ -293,7 +293,11 @@ namespace {
         if (sourceZone != zone) {
           this->lastValues[sourceZone].insert({ source.id, output });
 
-          return &generator->getLastOutputs().at(source.id)[output];
+          const float* current = &generator->getLastOutputs().at(source.id)[output];
+
+          // Главный граф читает выход в свою очередь по D-052. Между
+          // генераторами одно значение на весь шаг, включая новые ноты.
+          return zone == MAIN_ZONE ? current : &this->plan.previousVoiceOutputs[current];
         }
 
         return source.descriptor->role == MODULE_ROLE::GENERATOR

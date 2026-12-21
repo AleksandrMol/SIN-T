@@ -627,6 +627,111 @@ TEST_CASE_FIXTURE(ModulationFixture, "LFO главного графа не пе�
   }
 }
 
+TEST_CASE("Общий ENV читает Velocity другого генератора с предыдущего шага (D-162)") {
+  const auto render = [](bool sourceFirst, bool routed, uint32_t blockSize) {
+    ModulationFixture fixture;
+    const ModuleId first = fixture.add("generator");
+    const ModuleId second = fixture.add("generator");
+    const ModuleId source = sourceFirst ? first : second;
+    const ModuleId target = sourceFirst ? second : first;
+    const ModuleId osc = fixture.add("oscillator", target);
+    const ModuleId amp = fixture.add("amp", target);
+    const ModuleId env = fixture.add("env");
+
+    fixture.set(source, "polyphony", 1.0f);
+    fixture.set(target, "polyphony", 1.0f);
+    fixture.set(osc, "rand", 0.0f);
+    fixture.set(amp, "gain", 0.0f);
+    fixture.connect(osc, amp);
+    fixture.connect(amp, fixture.getVoiceOutput(target));
+    fixture.connect(source, fixture.model->getOutputId());
+    fixture.connect(target, fixture.model->getOutputId());
+    fixture.route(env, amp, "gain", 0.5f);
+
+    if (routed) {
+      fixture.route(source, env, "attack", 0.5f, "velocity");
+    }
+
+    fixture.apply();
+    const auto play = [&] {
+      fixture.engine.reset();
+      fixture.engine.noteOn(note(60), 0.8f);
+      return fixture.run(4800, blockSize);
+    };
+
+    const Samples audio = play();
+
+    CHECK((play() == audio));
+    return audio;
+  };
+
+  const Samples reference = render(false, true, 4800);
+  const Samples control = render(false, false, 4800);
+
+  REQUIRE(peak(reference) > 0.0f);
+  CHECK(std::equal(reference.begin(), reference.begin() + CHUNK_FRAMES, control.begin()));
+  CHECK_FALSE(std::equal(reference.begin() + CHUNK_FRAMES, reference.begin() + 2 * CHUNK_FRAMES, control.begin() + CHUNK_FRAMES));
+  CHECK((render(true, true, 4800) == reference));
+  CHECK((render(true, true, 17) == reference));
+  CHECK((render(false, true, 17) == reference));
+}
+
+TEST_CASE("Нота посреди шага читает ту же Velocity чужого генератора, что и в начале шага") {
+  const auto render = [](bool routed) {
+    ModulationFixture fixture;
+    const auto target = fixture.addDcGenerator();
+    const auto source = fixture.addDcGenerator();
+    const ModuleId env = fixture.addEnv(std::nullopt, 0.01f, 0.1f, 1.0f, 0.1f);
+
+    if (routed) {
+      fixture.route(source.generator, env, "attack", 0.5f, "velocity");
+    }
+
+    fixture.route(env, target.dc, "level");
+    fixture.apply();
+    fixture.engine.noteOn(note(KEY_A4), 0.8f);
+    fixture.run(17);
+    fixture.engine.noteOn(note(KEY_C5), 0.5f);
+    return fixture.run(CHUNK_FRAMES - 17);
+  };
+
+  CHECK((render(true) == render(false)));
+}
+
+TEST_CASE("Общий ENV сохраняет значение чужого генератора при пересборке плана под звук") {
+  const auto render = [](bool rebuild) {
+    ModulationFixture fixture;
+    const auto source = fixture.addDcGenerator();
+    const auto target = fixture.addDcGenerator();
+    const ModuleId env = fixture.addEnv(std::nullopt, 0.01f, 0.1f, 1.0f, 0.1f);
+
+    fixture.route(source.generator, env, "attack", 0.5f, "velocity");
+    fixture.route(env, target.dc, "level");
+    fixture.apply();
+    fixture.engine.setLive(true);
+    fixture.engine.noteOn(note(KEY_A4), 0.8f);
+    fixture.run(CHUNK_FRAMES);
+
+    if (rebuild) {
+      // Новый модуль без соединений меняет план, но не звучащую схему.
+      fixture.add("amp");
+      fixture.apply();
+    }
+
+    Samples left(3 * CHUNK_FRAMES);
+    Samples right(left.size());
+    const size_t before = getThreadMemoryOperations();
+
+    fixture.engine.process(left.data(), right.data(), (uint32_t)left.size());
+    CHECK(getThreadMemoryOperations() == before);
+    CHECK(left == right);
+    fixture.engine.setLive(false);
+    return left;
+  };
+
+  CHECK((render(true) == render(false)));
+}
+
 TEST_CASE_FIXTURE(ModulationFixture, "Общий ENV: настройки одни, состояние у каждого голоса своё (D-005)") {
   const Voice first = this->addDcGenerator();
   const Voice second = this->addDcGenerator();
@@ -1497,6 +1602,7 @@ TEST_CASE_FIXTURE(ModulationFixture, "Модуляция не выделяет �
   this->set(first.generator, "polyphony", 4.0f);
   this->route(localEnv, first.dc, "level");
   this->route(localLfo, first.dc, "curved", 0.25f);
+  this->route(first.generator, sharedEnv, "attack", 0.5f, "velocity");
   this->route(sharedEnv, first.dc, "stepped");
   this->route(sharedEnv, second.dc, "level");
   this->route(globalLfo, second.dc, "curved", 0.25f);

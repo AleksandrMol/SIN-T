@@ -44,6 +44,12 @@ namespace {
     return std::ranges::all_of(buffer.left, isQuiet) && std::ranges::all_of(buffer.right, isQuiet);
   }
 
+  void finishVoiceModulation(ExecutionPlan& plan) {
+    for (auto& [source, previous] : plan.previousVoiceOutputs) {
+      previous = *source;
+    }
+  }
+
   void advanceFade(PlanFade& fade, float progress) {
     fade.ramp.start = fade.ramp.end;
     fade.ramp.end = fade.from + (fade.to - fade.from) * progress;
@@ -310,6 +316,10 @@ void Engine::reset() {
     }
   }
 
+  for (auto& [source, previous] : this->plan->previousVoiceOutputs) {
+    previous = 0.0f;
+  }
+
   this->pitchBend = 0.0f;
   this->lastNoteGate = false;
   this->pedals = {};
@@ -340,6 +350,16 @@ void Engine::takePlan() {
 
 void Engine::switchPlan(ExecutionPlan* next) {
   if (this->plan) {
+    // При правке сохраняем завершённый шаг только для тех же источников.
+    // При замене пресета новый план начинает с нулей.
+    for (auto& [source, previous] : next->previousVoiceOutputs) {
+      const auto found = this->plan->previousVoiceOutputs.find(source);
+
+      if (found != this->plan->previousVoiceOutputs.end()) {
+        previous = found->second;
+      }
+    }
+
     // Вышедший из плана генератор больше не получит note off. Его голоса уже затихли вместе с проводом
     for (const PlanGenerator& generator : this->plan->generators) {
       const bool isKept = std::ranges::any_of(next->generators, [&generator](const PlanGenerator& other) {
@@ -818,5 +838,15 @@ void Engine::process(float* left, float* right, uint32_t frames) {
 
     done += count;
     this->chunkPosition = (this->chunkPosition + count) % MAX_CHUNK_FRAMES;
+
+    // Только граница сетки завершает шаг. Между частями шага может прийти
+    // noteOn, которому нужен тот же снимок, что остальным голосам (D-162).
+    if (this->chunkPosition == 0) {
+      finishVoiceModulation(*this->plan);
+
+      if (this->outgoing) {
+        finishVoiceModulation(*this->outgoing);
+      }
+    }
   }
 }

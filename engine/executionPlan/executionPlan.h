@@ -143,6 +143,9 @@ struct ExecutionPlan {
   std::vector<PlanGenerator> generators;
   std::vector<ModuleProcessor*> sharedModulators; // Глобальные экземпляры общих модуляторов (D-005)
   std::map<ModuleId, std::span<BaseValue>> bases; // Адреса базовых значений всех модулей
+  // Выход последнего голоса → значение завершённого шага для других генераторов (D-162).
+  // Адреса значений в узлах map стабильны. После компиляции их меняет только аудиопоток.
+  std::map<const float*, float> previousVoiceOutputs;
   std::vector<SlotTarget> slotTargets; // Куда ведут слоты хоста: аудиопоток не видит таблицу модели (D-011)
   std::map<uint32_t, std::vector<TimeTarget>> timeTargets; // Слот Sync → зависимые времена (D-161)
   std::vector<ReadoutTarget> idleReadouts; // Показания модулей, которые план не исполняет: с ним они встают в покой
