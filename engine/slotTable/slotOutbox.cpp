@@ -42,3 +42,9 @@ void SlotOutbox::reset() {
 
   this->hasEvents.store(true, std::memory_order_release);
 }
+
+void SlotOutbox::reset(uint32_t slot) {
+  this->editorGestures[slot] = false;
+  this->flags[slot].store(FLAG_RESET, std::memory_order_release);
+  this->hasEvents.store(true, std::memory_order_release);
+}

@@ -146,9 +146,28 @@ namespace {
     model.raiseNextId(instance->model->getNextId());
 
     if (step->isReplacement) {
+      instance->slotOutbox.reset();
       replaceKeepingSlots(instance, std::move(model), std::move(step->state.presetName));
       instance->loadedModel = std::move(step->state.loadedModel);
     } else {
+      // Не теряем ожидающие движения других ручек. Снимаем события до rescan:
+      // хост может сразу запросить значения восстановленной модели.
+      for (uint32_t slot = 0; slot < SLOT_COUNT; slot++) {
+        const SlotInfo* info = instance->slots.find(slot);
+
+        if (!info) {
+          continue;
+        }
+
+        const auto* before = instance->model->findModule(info->target.module);
+        const auto* after = model.findModule(info->target.module);
+        const auto& key = info->descriptor->key;
+
+        if (!after || after->descriptor != before->descriptor || after->parameters.at(key) != before->parameters.at(key)) {
+          instance->slotOutbox.reset(slot);
+        }
+      }
+
       instance->model = std::move(model);
       instance->modelRevision++;
 
@@ -158,6 +177,7 @@ namespace {
       }
     }
 
+    my_plug_request_host_events(instance);
     markDirty(instance);
 
     return true;

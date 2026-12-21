@@ -1598,6 +1598,79 @@ TEST_CASE("Ручка редактора меняет модель и звук, 
   CHECK(fixture.sentEvents.empty());
 }
 
+TEST_CASE("Отмена снимает ожидающее значение и закрывает только принятый хостом жест") {
+  for (const bool active : { false, true }) {
+    for (const bool delivered : { false, true }) {
+      CAPTURE(active);
+      CAPTURE(delivered);
+
+      ParamsFixture fixture;
+      auto* instance = fixture.instance();
+      const ModuleId filter = fixture.findModule("filter");
+      const auto cutoff = *instance->slots.findSlot(filter, "cutoff");
+      const double initial = fixture.value(cutoff);
+
+      if (active) {
+        fixture.start();
+      }
+
+      const auto send = [&] {
+        fixture.sentEvents.clear();
+
+        if (active) {
+          fixture.process(32);
+        } else {
+          fixture.flush({});
+        }
+      };
+
+      my_plug_begin_gesture(instance, filter, "cutoff");
+
+      if (delivered) {
+        send();
+        REQUIRE(fixture.sentEvents.size() == 1);
+        REQUIRE(fixture.sentEvents.front().type == CLAP_EVENT_PARAM_GESTURE_BEGIN);
+      }
+
+      fixture.apply(SetParameter{ filter, "cutoff", 200.0f });
+      my_plug_end_gesture(instance, filter, "cutoff");
+      const double changed = fixture.value(cutoff);
+      REQUIRE(changed != initial);
+      REQUIRE(my_plug_undo(instance));
+      CHECK(fixture.value(cutoff) == initial);
+      send();
+
+      if (delivered) {
+        REQUIRE(fixture.sentEvents.size() == 1);
+        CHECK(fixture.sentEvents.front().type == CLAP_EVENT_PARAM_GESTURE_END);
+        CHECK(fixture.sentEvents.front().slot == cutoff);
+      } else {
+        CHECK(fixture.sentEvents.empty());
+      }
+
+      REQUIRE(my_plug_redo(instance));
+      CHECK(fixture.value(cutoff) == changed);
+      send();
+      CHECK(fixture.sentEvents.empty());
+    }
+  }
+}
+
+TEST_CASE("Отмена сохраняет ожидающее событие другого параметра") {
+  ParamsFixture fixture;
+  const ModuleId filter = fixture.findModule("filter");
+  const auto resonance = *fixture.instance()->slots.findSlot(filter, "res");
+
+  fixture.apply(SetParameter{ filter, "res", 0.7f });
+  fixture.apply(SetParameter{ filter, "cutoff", 200.0f });
+  REQUIRE(my_plug_undo(fixture.instance()));
+  fixture.flush({});
+
+  REQUIRE(fixture.sentEvents.size() == 1);
+  CHECK(fixture.sentEvents.front().slot == resonance);
+  CHECK(fixture.sentEvents.front().value == doctest::Approx(fixture.value(resonance)));
+}
+
 TEST_CASE("Замена состояния очищает исходящие события и закрывает только видимые хосту жесты") {
   for (const bool active : { false, true }) {
     for (const bool delivered : { false, true }) {
