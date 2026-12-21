@@ -66,10 +66,11 @@ class EnvProcessor : public ModuleProcessor {
     double level = 0.0; // Шаг длинного Decay может быть меньше точности float у вершины
     float output = 0.0f; // Уровень после кривой стадии
     float releaseLevel = 0.0f; // Уровень в момент отпускания: Release — время спада от него до нуля
-    float holdFrames = 0.0f; // Сколько кадров вершина уже держится
+    double holdFrames = 0.0; // Пройденная часть Hold в кадрах текущего темпа
+    float syncedHoldDuration = 0.0f; // Длительность в кадрах на прошлом шаге BPM
 
     bool moveTo(float target, float seconds, float distance, float& frames);
     float findPosition(float holdSeconds, float sustain) const;
-    bool hold(float seconds, float& frames);
+    bool hold(float seconds, bool isSynced, float& frames);
     float shapeLevel(const ModulationChunk& chunk, float sustain) const;
 };

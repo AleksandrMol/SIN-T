@@ -186,8 +186,16 @@ bool EnvProcessor::moveTo(float target, float seconds, float distance, float& fr
  * Держит вершину seconds и тратит на это кадры. Возвращает true, если время вышло: остаток достанется спаду.
  * Нулевое время не тратит кадров, поэтому без Hold огибающая идёт как раньше, вплоть до бита
  */
-bool EnvProcessor::hold(float seconds, float& frames) {
-  const float remaining = std::max(seconds * this->sampleRate - this->holdFrames, 0.0f);
+bool EnvProcessor::hold(float seconds, bool isSynced, float& frames) {
+  const float duration = seconds * this->sampleRate;
+
+  // В BPM сохраняем долю стадии, в ms — число уже сыгранных кадров.
+  if (isSynced && this->syncedHoldDuration > 0.0f && duration != this->syncedHoldDuration) {
+    this->holdFrames *= static_cast<double>(duration) / this->syncedHoldDuration;
+  }
+
+  this->syncedHoldDuration = isSynced ? duration : 0.0f;
+  const double remaining = std::max(duration - this->holdFrames, 0.0);
 
   if (remaining > frames) {
     this->holdFrames += frames;
@@ -254,12 +262,13 @@ void EnvProcessor::modulate(const ModulationChunk& chunk) {
       case STAGE::ATTACK:
         if (this->moveTo(1.0f, seconds(PARAM_ATTACK, STAGE_TIME), 1.0f, frames)) {
           this->stage = STAGE::HOLD;
-          this->holdFrames = 0.0f;
+          this->holdFrames = 0.0;
+          this->syncedHoldDuration = 0.0f;
         }
         break;
 
       case STAGE::HOLD:
-        if (this->hold(seconds(PARAM_HOLD, HOLD_TIME), frames)) {
+        if (this->hold(seconds(PARAM_HOLD, HOLD_TIME), isSynced, frames)) {
           this->stage = STAGE::DECAY;
         }
         break;

@@ -217,14 +217,14 @@ namespace {
       this->env.reset();
     }
 
-    float advance(uint32_t frames) {
+    float advance(uint32_t frames, float tempo = 120.0f) {
       float output = -1.0f;
 
       this->env.modulate({
         .frames = frames,
         .parameters = this->parameters.data(),
         .voice = &this->context,
-        .tempo = 120.0f,
+        .tempo = tempo,
         .outputs = &output,
         .readouts = this->cells,
       });
@@ -712,4 +712,72 @@ TEST_CASE("История: параллельное чтение при обор
   writer.join();
   CHECK(valid);
   CHECK(history.snapshot()->back() == 499999);
+}
+
+TEST_CASE("A-035: смена темпа сохраняет пройденную долю Hold и остаток шага для Decay") {
+  for (const int bpm : { 60, 120, 240 }) {
+    CAPTURE(bpm);
+    EnvReadouts env;
+    const float quarter = envStep("hold", "1/4");
+    env.parameters[0] = {};
+    env.parameters[1] = { quarter, quarter };
+    env.parameters[2] = {};
+    env.parameters[8] = { 1.0f, 1.0f };
+
+    // Минимальная атака и половина четверти при 120 BPM.
+    env.advance(48 + 12000);
+    CHECK(env.position() == doctest::Approx(1.5f));
+
+    const int remaining = 48000 * 30 / bpm;
+    CHECK(env.advance(32, bpm) == 1.0f);
+    CHECK(env.position() == doctest::Approx(1.5f + 16.0f / remaining));
+    CHECK(env.advance(remaining - 40, bpm) == 1.0f);
+    // Восемь кадров Hold и половина миллисекундного Decay.
+    CHECK(env.advance(32, bpm) == doctest::Approx(0.75f));
+    CHECK(env.position() == doctest::Approx(2.5f));
+  }
+}
+
+TEST_CASE("A-035: в режиме ms Hold учитывает уже сыгранные кадры при правке времени") {
+  EnvReadouts env;
+  env.advance(480 + 240);
+  const float longer = envTime("hold", 0.02f);
+  env.parameters[1] = { longer, longer };
+  env.advance(240, 60.0f);
+  CHECK(env.position() == doctest::Approx(1.5f));
+}
+
+TEST_CASE("A-035: Engine завершает Hold на нужном шаге сетки при разных блоках хоста") {
+  for (const int bpm : { 60, 120, 240 }) {
+    for (const uint32_t block : { 7u, 128u }) {
+      CAPTURE(bpm);
+      CAPTURE(block);
+      ReadoutFixture fixture;
+      const auto [generator, osc] = fixture.addGenerator();
+      const ModuleId env = fixture.add("env", generator);
+      fixture.route(env, osc, "level");
+      fixture.set(env, "sync", 1.0f);
+      fixture.set(env, "attack", 0.0f);
+      fixture.set(env, "hold", envStep("hold", "1/4"));
+      fixture.set(env, "decay", 0.0f);
+      fixture.apply();
+
+      const auto render = [&](uint32_t frames) {
+        for (uint32_t done = 0; done < frames; done += block) {
+          fixture.run(std::min(block, frames - done));
+        }
+      };
+
+      fixture.engine.noteOn(note(KEY_C4), 1.0f);
+      render(12064);
+      fixture.engine.setTempo(bpm);
+
+      // После атаки прошло 12016 из 24000 кадров четверти при 120 BPM.
+      const uint32_t remaining = (24000 - 12016) * 120 / bpm;
+      render(remaining / 32 * 32);
+      CHECK(fixture.read(env, ENV_VALUE_READOUT) == 1.0f);
+      render(32);
+      CHECK(fixture.read(env, ENV_VALUE_READOUT) < 1.0f);
+    }
+  }
 }
