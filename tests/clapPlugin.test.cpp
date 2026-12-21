@@ -74,7 +74,7 @@ namespace {
   /**
    * Пресет: в генераторе синус идёт через фильтр, сумма голосов идёт на выход
    */
-  std::string buildPreset(float cutoff = 20000.0f, bool isFilterEnabled = true) {
+  std::string buildPreset(float cutoff = 20000.0f, bool isFilterEnabled = true, float pan = 0.0f) {
     ModuleRegistry registry;
     REQUIRE(addAllModules(registry).has_value());
 
@@ -93,6 +93,7 @@ namespace {
     for (const Command& command : std::initializer_list<Command>{
       SetParameter{ osc, "wave", 1.0f },
       SetParameter{ osc, "level", 0.5f },
+      SetParameter{ osc, "pan", pan },
       SetParameter{ osc, "rand", 0.0f }, // Синус с нулевой фазы: в первом сэмпле ноты ноль
       SetParameter{ filter, "cutoff", cutoff },
       SetModuleEnabled{ filter, isFilterEnabled },
@@ -243,6 +244,11 @@ namespace {
     void start() {
       REQUIRE(this->plugin->activate(this->plugin, SAMPLE_RATE, 1, 8192));
       REQUIRE(this->plugin->start_processing(this->plugin));
+    }
+
+    void stop() {
+      this->plugin->stop_processing(this->plugin);
+      this->plugin->deactivate(this->plugin);
     }
 
     /**
@@ -1102,4 +1108,71 @@ TEST_CASE("Примеры пресетов из examples/ загружаются
 
   REQUIRE(audio.left.size() == 4800);
   CHECK(peak(audio.left, 0, 4800) > 0.01f);
+}
+
+TEST_CASE("A-023: после тишины или reset атака при state.load совпадает с чистым стартом") {
+  const std::string oldPreset = buildPreset();
+  const std::string nextPreset = buildPreset(15000.0f);
+  const auto on = makeNote(CLAP_EVENT_NOTE_ON, KEY_A4);
+  const auto choke = makeNote(CLAP_EVENT_NOTE_CHOKE, KEY_A4);
+  PluginFixture clean;
+  REQUIRE(clean.load(nextPreset));
+  clean.start();
+  const auto expected = clean.process(1024, { &on.header });
+  clean.stop();
+  REQUIRE(peak(expected, 0, CHUNK_FRAMES) > 0.49f);
+
+  for (const uint32_t block : { 1u, 16u, 17u, 31u, 32u, 33u, 64u, 127u }) {
+    CAPTURE(block);
+    PluginFixture fixture;
+    REQUIRE(fixture.load(oldPreset));
+    fixture.start();
+    fixture.process(CHUNK_FRAMES, { &on.header });
+
+    for (uint32_t start = 0; start < 1024; start += block) {
+      const uint32_t count = std::min(block, 1024 - start);
+      const auto samples = start == 0 ? fixture.process(count, { &choke.header }) : fixture.process(count);
+      if (start >= 512) {
+        REQUIRE(isSilent(samples, 0, count));
+      }
+    }
+
+    REQUIRE(fixture.load(nextPreset));
+    const auto actual = fixture.process(1024, { &on.header });
+    fixture.stop();
+    CAPTURE(peak(actual, 0, CHUNK_FRAMES));
+    CHECK((actual == expected));
+  }
+
+  PluginFixture fixture;
+  REQUIRE(fixture.load(oldPreset));
+  fixture.start();
+  fixture.process(CHUNK_FRAMES, { &on.header });
+  fixture.plugin->reset(fixture.plugin);
+  REQUIRE(fixture.load(nextPreset));
+  CHECK((fixture.process(1024, { &on.header }) == expected));
+  fixture.stop();
+}
+
+TEST_CASE("A-023: звук в первой части шага до разреза по событию требует перехода D-054") {
+  for (const float pan : { -100.0f, 100.0f }) {
+    CAPTURE(pan);
+    PluginFixture fixture;
+    REQUIRE(fixture.load(buildPreset(20000.0f, true, pan)));
+    fixture.start();
+    const auto on = makeNote(CLAP_EVENT_NOTE_ON, KEY_A4);
+    auto choke = makeNote(CLAP_EVENT_NOTE_CHOKE, KEY_A4);
+    choke.header.time = 16;
+    auto unrelated = makeNote(CLAP_EVENT_NOTE_OFF, KEY_A4 + 1);
+    unrelated.header.time = FADE_FRAMES + 20;
+    const auto old = fixture.process(FADE_FRAMES + CHUNK_FRAMES, { &on.header, &choke.header, &unrelated.header });
+    CHECK((peak(old, FADE_FRAMES, unrelated.header.time) > 1e-5f) == (pan < 0));
+    REQUIRE(isSilent(old, unrelated.header.time, old.size()));
+
+    REQUIRE(fixture.load(buildPreset(15000.0f)));
+    const auto attack = fixture.process(1024, { &on.header });
+    CHECK(peak(attack, 0, CHUNK_FRAMES) < 0.05f);
+    CHECK(peak(attack, 512, 1024) > 0.49f);
+    fixture.stop();
+  }
 }

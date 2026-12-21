@@ -36,12 +36,12 @@ namespace {
     });
   }
 
-  bool isSilent(const AudioBuffer& buffer) {
+  bool isSilent(const float* left, const float* right, uint32_t frames) {
     const auto isQuiet = [](float sample) {
       return std::fabs(sample) <= SILENCE_LEVEL;
     };
 
-    return std::ranges::all_of(buffer.left, isQuiet) && std::ranges::all_of(buffer.right, isQuiet);
+    return std::all_of(left, left + frames, isQuiet) && std::all_of(right, right + frames, isQuiet);
   }
 
   void finishVoiceModulation(ExecutionPlan& plan) {
@@ -340,6 +340,7 @@ void Engine::reset() {
   this->lastNoteGate = false;
   this->pedals = {};
   this->chunkPosition = 0;
+  this->isChunkSilent = true;
   this->startMainModulation();
 }
 
@@ -412,7 +413,7 @@ void Engine::writePlanIdleReadouts() const {
  * в новый план. Если старый молчит, переход не нужен: нота в начале рендера не должна смягчиться
  */
 void Engine::startReplacement(ExecutionPlan* next) {
-  if (this->plan && !isSilent(*this->plan->main.output)) {
+  if (this->plan && !this->isChunkSilent) {
     this->outgoing = this->plan;
     // Правка может унаследовать замену без локальных переходов. Для звучащего
     // выхода запускаем общий переход, при тишине оставляем только локальные.
@@ -879,6 +880,12 @@ void Engine::process(float* left, float* right, uint32_t frames) {
     }
 
     this->writeOutput(left + done, right + done, count);
+
+    // D-054: учитываем весь шаг, даже если его разрезали события или границы
+    // блоков хоста. До принятия плана на следующей границе сохраняем результат.
+    if (this->chunkPosition == 0 || this->isChunkSilent) {
+      this->isChunkSilent = isSilent(left + done, right + done, count);
+    }
 
     done += count;
     this->chunkPosition = (this->chunkPosition + count) % MAX_CHUNK_FRAMES;

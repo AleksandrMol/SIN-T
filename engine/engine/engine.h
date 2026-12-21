@@ -177,6 +177,7 @@ class Engine {
     SustainPedals pedals{};
     ExecutionPlan* plan = nullptr;
     ExecutionPlan* outgoing = nullptr; // План, который затухает после замены состояния
+    bool isChunkSilent = true; // По выданным сэмплам обоих каналов (D-054)
     uint32_t chunkPosition = 0; // Положение внутри текущего куска сетки
 
     uint32_t countFadeChunks() const;
