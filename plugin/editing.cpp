@@ -54,11 +54,16 @@ namespace {
    * Ставит другую модель затуханием, как загрузка пресета. Таблица остаётся:
    * слот сохранит тот модуль, который есть и в новой модели под тем же ID и типом
    */
-  void replaceKeepingSlots(MyPluginInstance *instance, SynthModel model, std::string presetName) {
+  void replaceKeepingSlots(
+    MyPluginInstance *instance,
+    SynthModel model,
+    std::string presetName,
+    std::optional<SynthModel> loadedModel = std::nullopt
+  ) {
     SessionState state = { .model = std::move(model), .slots = instance->slots, .presetName = std::move(presetName) };
 
     state.slots.sync(state.model);
-    my_plug_replace_state(instance, std::move(state));
+    my_plug_replace_state(instance, std::move(state), std::move(loadedModel));
   }
 
   /**
@@ -147,8 +152,7 @@ namespace {
 
     if (step->isReplacement) {
       instance->slotOutbox.reset();
-      replaceKeepingSlots(instance, std::move(model), std::move(step->state.presetName));
-      instance->loadedModel = std::move(step->state.loadedModel);
+      replaceKeepingSlots(instance, std::move(model), std::move(step->state.presetName), std::move(step->state.loadedModel));
     } else {
       // Не теряем ожидающие движения других ручек. Снимаем события до rescan:
       // хост может сразу запросить значения восстановленной модели.

@@ -111,7 +111,7 @@ void my_plug_apply_transport(MyPluginInstance *instance, const clap_event_transp
 void my_plug_set_slot(MyPluginInstance *instance, const clap_event_param_value_t *event);
 void my_plug_request_slot_sync(MyPluginInstance *instance);
 void my_plug_sync_slot_values(MyPluginInstance *instance);
-void my_plug_replace_state(MyPluginInstance *instance, SessionState state);
+void my_plug_replace_state(MyPluginInstance *instance, SessionState state, std::optional<SynthModel> loadedModel = std::nullopt);
 
 // ПРАВКИ ИЗ РЕДАКТОРА
 CommandResult my_plug_apply_command(MyPluginInstance *instance, const Command& command);

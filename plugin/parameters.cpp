@@ -268,7 +268,7 @@ void my_plug_sync_slot_values(MyPluginInstance *instance) {
  * Заменяет модель и таблицу слотов и сообщает хосту, что изменилось. Значения от хоста, не дошедшие
  * до модели, нужно забрать заранее: они относятся к прежнему состоянию. Вызывается на главном потоке
  */
-void my_plug_replace_state(MyPluginInstance *instance, SessionState state) {
+void my_plug_replace_state(MyPluginInstance *instance, SessionState state, std::optional<SynthModel> loadedModel) {
   const SlotTable previous = std::exchange(instance->slots, std::move(state.slots));
 
   instance->presetName = std::move(state.presetName);
@@ -276,7 +276,11 @@ void my_plug_replace_state(MyPluginInstance *instance, SessionState state) {
 
   // Модель меняется сразу: хост может тут же сохранить состояние, а звук догонит её сам (D-054)
   instance->model = std::move(state.model);
-  instance->loadedModel = instance->model;
+
+  // В истории текущие значения могут отличаться от значений при загрузке.
+  // Хост может запросить default_value уже внутри clear или rescan.
+  instance->loadedModel = loadedModel ? std::move(loadedModel) : instance->model;
+
   instance->engine.setSlotTargets(instance->slots.getTargets());
   instance->engine.replaceModel(*instance->model);
 

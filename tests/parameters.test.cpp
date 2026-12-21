@@ -176,6 +176,7 @@ namespace {
     bool isActive = false;
 
     std::vector<clap_param_rescan_flags> rescans;
+    std::vector<double> macroDefaults;
     std::vector<clap_id> cleared;
     std::vector<std::string> presetErrors;
     std::vector<std::string> loadedPresets;
@@ -527,6 +528,42 @@ TEST_CASE("Все слоты: постоянный ID, диапазон 0..1, а
   CHECK_FALSE(fixture.params->get_value(fixture.plugin, SLOT_COUNT, &value));
   CHECK_FALSE(fixture.params->value_to_text(fixture.plugin, SLOT_COUNT, 0.5, text, sizeof(text)));
   CHECK_FALSE(fixture.params->text_to_value(fixture.plugin, SLOT_COUNT, "0.5", &value));
+}
+
+TEST_CASE("Отмена и повтор загрузки пресета возвращают значение сброса уже внутри rescan (D-061, D-123)") {
+  ParamsFixture fixture;
+  SynthModel preset = fixture.model();
+
+  REQUIRE(preset.apply(SetParameter{ MACROS_MODULE_ID, "macro1", 0.25f }).has_value());
+  fixture.apply(SetParameter{ MACROS_MODULE_ID, "macro1", 0.75f });
+
+  fixture.hostParams.rescan = [](const clap_host_t* host, clap_param_rescan_flags flags) {
+    if (flags & CLAP_PARAM_RESCAN_INFO) {
+      auto* fixture = ParamsFixture::self(host);
+
+      fixture->macroDefaults.push_back(fixture->info(0).default_value);
+    }
+  };
+
+  const auto checkMacro = [&](double current, double initial) {
+    REQUIRE(fixture.macroDefaults.size() == 1);
+    CHECK(fixture.macroDefaults.front() == initial);
+    CHECK(fixture.info(0).default_value == initial);
+    CHECK(fixture.value(0) == current);
+    fixture.macroDefaults.clear();
+  };
+
+  REQUIRE(my_plug_load_preset(fixture.instance(), saveModel(preset), "Other").has_value());
+  checkMacro(0.25, 0.25);
+
+  // Автоматизация меняет текущее значение без нового шага истории.
+  const auto value = makeValue(0, 0.5);
+
+  fixture.flush({ &value.header });
+  REQUIRE(my_plug_undo(fixture.instance()));
+  checkMacro(0.75, 0.0);
+  REQUIRE(my_plug_redo(fixture.instance()));
+  checkMacro(0.5, 0.25);
 }
 
 TEST_CASE("Значение по умолчанию для хоста — то, с которым параметр загружен (D-061)") {
