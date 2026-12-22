@@ -15,6 +15,18 @@
 class EnvScreen;
 class LfoScreen;
 class FilterScreen;
+class DelayScreen;
+
+struct DelayScreenView {
+  ModuleId module;
+  DelayScreen* screen;
+  Rml::Element* body;
+  Rml::Element* timeLabel;
+  Rml::Element* left;
+  Rml::Element* right;
+  Rml::Element* mode;
+  Rml::Element* sync;
+};
 class ParameterControl;
 class WaveScreen;
 class WireLayer;
@@ -169,6 +181,7 @@ class EditorScene final {
     std::map<ModuleId, ModulePosition> layout; // Авторасстановка зависит только от структуры, поэтому считается при перестройке
     std::vector<KnobView> knobs;
     std::vector<ScreenView> screens;
+    std::vector<DelayScreenView> delayScreens;
     std::vector<FilterScreenView> filterScreens;
     std::vector<EnvScreenView> envScreens;
     std::vector<LfoScreenView> lfoScreens;
@@ -196,6 +209,8 @@ class EditorScene final {
     void addStepButton(Rml::Element* parent, ModuleId module, const std::string& parameter, int step, const std::string& text);
     Rml::Element* buildStepSelect(Rml::Element* parent, const ModuleInstance& module, const std::string& key, std::set<std::string>& placed);
     void buildOscillatorFace(Rml::Element* body, const ModuleInstance& module);
+    void buildDelayFace(Rml::Element* body, const ModuleInstance& module);
+    bool refreshDelay(const DelayScreenView& view);
     void buildFilterFace(Rml::Element* body, const ModuleInstance& module);
     void buildLfoFace(Rml::Element* body, const ModuleInstance& module);
     void buildEnvFace(Rml::Element* body, const ModuleInstance& module);

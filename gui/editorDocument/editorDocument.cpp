@@ -245,10 +245,34 @@ R"RML(
   .module-face .knob-cell { width: 46rem; }
   .knob-divider { width: 0; margin: 4rem 3rem 8rem; border-left: 1rem #0b0d10; border-right: 1rem #ffffff14; }
 
-  /*
-    Фильтр (D-112): тип и крутизна переключаются стрелками, Key track — кнопка с клавиатурой.
-    Спрятанный переключатель крутизны место сохраняет: высота блока одна при любом типе
-  */
+  /* Delay (D-172) */
+  .block.delay-block { width: 596rem; }
+  .delay-accent {
+    width: 36rem; height: 5rem; border-radius: 2rem; margin-right: 8rem;
+    background-color: #bf90ff; box-shadow: #a45bfe70 0rem 0rem 6rem 1rem;
+  }
+  .delay-face { padding: 6rem 10rem; height: 104rem; flex-wrap: nowrap; align-items: center; }
+  .delay-display { position: relative; width: 178rem; margin-right: 10rem; }
+  .delay-label { height: 16rem; line-height: 16rem; text-align: center; color: #dec6ff; font-size: 11rem; white-space: nowrap; }
+  .delay-screen { display: block; height: 66rem; margin: 0 5rem 0 16rem; }
+  .delay-lane { position: absolute; left: 6rem; font-size: 10rem; color: #b19dce; }
+  .delay-lane-left { top: 28rem; }
+  .delay-lane-right { top: 61rem; }
+  .delay-controls { width: 192rem; }
+  .delay-options, .delay-times, .effect-output { display: flex; flex-direction: row; justify-content: center; }
+  .delay-options { justify-content: space-between; }
+  .delay-options .lfo-button { width: 38rem; }
+  .delay-options .delay-pingPong { width: 62rem; }
+  .delay-options .delay-crossfade { width: 44rem; }
+  .delay-options .lfo-button.is-on { color: #d3acff; }
+  .delay-times { width: 128rem; }
+  .delay-controls .knob-cell { width: 64rem; }
+  .delay-controls .knob-row { margin-top: 9rem; }
+  .delay-face.linked .delay-right { display: none; }
+  .delay-face .knob-divider { height: 88rem; margin: 0 8rem; }
+  .effect-output .knob-cell { width: 56rem; }
+
+  /* Фильтр (D-112). Скрытая крутизна сохраняет место при смене типа. */
   .filter-screen { height: 66rem; }
   .filter-options { display: flex; flex-direction: row; align-items: center; height: 20rem; margin-top: 4rem; }
   .toggle-button {

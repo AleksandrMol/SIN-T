@@ -129,6 +129,7 @@ void EditorScene::rebuild(std::optional<ModuleId> graph) {
   this->graph = graph;
   this->knobs.clear();
   this->screens.clear();
+  this->delayScreens.clear();
   this->filterScreens.clear();
   this->envScreens.clear();
   this->lfoScreens.clear();
@@ -159,6 +160,10 @@ void EditorScene::refresh(const std::set<ModuleId>& heldModules) {
 
   for (const ScreenView& view : this->screens) {
     this->refreshScreen(view);
+  }
+
+  for (const auto& view : this->delayScreens) {
+    this->refreshDelay(view);
   }
 
   for (const FilterScreenView& view : this->filterScreens) {
@@ -276,6 +281,10 @@ void EditorScene::refreshEnvScreen(const EnvScreenView& view) {
 
 bool EditorScene::refreshReadouts(const std::set<ModuleId>& focus) {
   bool isChanged = false;
+
+  for (const auto& view : this->delayScreens) {
+    isChanged |= this->refreshDelay(view);
+  }
 
   const auto readPointer = [&](ModuleId module, const char* key) -> std::optional<float> {
     if (focus.contains(module)) {
@@ -431,6 +440,9 @@ void EditorScene::buildBlock(const ModuleInstance& module, ModulePosition positi
 
   Rml::Element* header = addElement(block, "div", "block-header");
 
+  if (!module.isStub() && descriptor.type == "delay") {
+    addElement(header, "div", "delay-accent");
+  }
   addElement(header, "div", "block-title", isOutput ? descriptor.name : makeModuleLabel(model, module));
 
   block->SetClass("wide-modulator", isWideModulator(module));
@@ -460,6 +472,9 @@ void EditorScene::buildBlock(const ModuleInstance& module, ModulePosition positi
     addElement(block, "div", "block-note", "Unknown module");
   } else if (descriptor.type == OSCILLATOR_DESCRIPTOR.type) {
     this->buildOscillatorFace(body, module);
+  } else if (descriptor.type == "delay") {
+    block->SetClass("delay-block", true);
+    this->buildDelayFace(body, module);
   } else if (descriptor.type == FILTER_DESCRIPTOR.type) {
     this->buildFilterFace(body, module);
   } else if (descriptor.type == ENV_DESCRIPTOR.type) {

@@ -88,6 +88,10 @@ bool PluginEditorBackend::isExported(ModuleId module, const std::string& paramet
   return this->instance->slots.findSlot(module, parameter).has_value();
 }
 
+float PluginEditorBackend::getTempo() const {
+  return this->instance->hostTempo.load(std::memory_order_relaxed);
+}
+
 std::optional<float> PluginEditorBackend::readReadout(ModuleId module, std::string_view key) {
   return this->instance->engine.readReadout(module, key);
 }

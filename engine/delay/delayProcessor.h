@@ -7,6 +7,14 @@
 extern const ModuleDescriptor DELAY_DESCRIPTOR;
 extern const ModuleDescriptor VOICE_DELAY_DESCRIPTOR;
 
+struct DelayTime {
+  float position;
+  float seconds;
+};
+
+// Одно правило ограничения времени для звука и панели (D-169).
+DelayTime resolveDelayTime(const TimeScale& scale, float position, bool synced, float tempo, float maximum);
+
 class DelayProcessor final : public EffectProcessor {
   public:
     explicit DelayProcessor(bool poly);

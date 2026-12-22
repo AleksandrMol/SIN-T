@@ -83,6 +83,10 @@ float getBlockHeight(const ModuleInstance& module) {
     return FRAME_HEIGHT + FILTER_BODY_HEIGHT;
   }
 
+  if (descriptor.type == "delay") {
+    return FRAME_HEIGHT + 116;
+  }
+
   if (isWideModulator(module)) {
     // ENV и LFO: отступы, верхняя строка, экран, заголовки или режимы, ряд ручек
     return FRAME_HEIGHT + 8 + 24 + 182 + 24 + 76;
@@ -111,6 +115,19 @@ std::map<ModuleId, ModulePosition> computeLayout(const SynthModel& model, std::o
     lastColumn = std::max(lastColumn, column);
   }
 
+  // В колонке с Delay оставляем место под широкую панель и обычный зазор.
+  std::vector<float> columnLeft(lastColumn + 2, COLUMN_WIDTH);
+  columnLeft[0] = MARGIN;
+  for (const auto& [id, column] : columns) {
+    const auto& module = *model.findModule(id);
+    if (!module.isStub() && module.descriptor->type == "delay") {
+      columnLeft[column + 1] = COLUMN_WIDTH + (596 - 252);
+    }
+  }
+  for (size_t i = 1; i < columnLeft.size(); ++i) {
+    columnLeft[i] += columnLeft[i - 1];
+  }
+
   std::map<uint32_t, float> columnTops;
   std::map<ModuleId, ModulePosition> positions;
   float modulatorTop = MARGIN;
@@ -121,7 +138,7 @@ std::map<ModuleId, ModulePosition> computeLayout(const SynthModel& model, std::o
     const uint32_t column = isOutput ? std::max(lastColumn, 1u) : columns[id];
     const auto [top, isNew] = columnTops.try_emplace(column, MARGIN);
 
-    positions[id] = { MARGIN + (float)column * COLUMN_WIDTH, top->second };
+    positions[id] = { columnLeft[column], top->second };
     top->second += getBlockHeight(module) + ROW_GAP;
     modulatorTop = std::max(modulatorTop, top->second);
   }

@@ -122,7 +122,7 @@ TEST_CASE("Delay: голос выбирает ближайшее допусти�
   CHECK(fixture.render(22051, { 0.5f, 0 })[22050].left == 0.5f);
 }
 
-TEST_CASE("Delay: Link сохраняет независимую модуляцию, Ping-Pong чередует времена") {
+TEST_CASE("Delay: D-171: Link применяет модуляцию Time L к обоим каналам Ping-Pong") {
   DelayFixture fixture;
   const auto& scale = *findByKey(fixture.descriptor->parameters, "timeL")->timeScale;
   CHECK(formatTime(scale, 0, true) == "1/128T");
@@ -133,6 +133,13 @@ TEST_CASE("Delay: Link сохраняет независимую модуляц�
   fixture.set("pingPong", 1);
   fixture.set("timeL", fromSeconds(scale, 0.01f));
   fixture.set("timeR", fromSeconds(scale, 0.02f));
+  const auto linked = fixture.render(1324, { 0.5f, 0.5f });
+  CHECK(linked[441].left == 0.5f);
+  CHECK(linked[882].right == 0.5f);
+  CHECK(linked[1323].left == 0.5f);
+
+  fixture.delay->reset();
+  fixture.set("link", 0);
   const auto signal = fixture.render(1765, { 0.5f, 0.5f });
   CHECK(signal[441].left == 0.5f);
   CHECK(signal[1323].right == 0.5f);

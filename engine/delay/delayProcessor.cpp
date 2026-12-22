@@ -4,6 +4,7 @@
 #include <cmath>
 
 namespace {
+  constexpr unsigned LINK = 0;
   constexpr unsigned TIME_L = 1;
   constexpr unsigned TIME_R = 2;
   constexpr unsigned SYNC = 3;
@@ -48,6 +49,11 @@ namespace {
         toggle("pingPong", "Ping-Pong", false),
         toggle("crossfade", "Crossfade", false),
       }, 50),
+      .readouts = {
+        { .key = "timeL", .idleValue = -1 },
+        { .key = "timeR", .idleValue = -1 },
+        { .key = "feedback", .idleValue = -1 },
+      },
       .isAllowedInPoly = true,
       .createProcessor = []() -> std::unique_ptr<ModuleProcessor> { return std::make_unique<DelayProcessor>(poly); },
     };
@@ -169,26 +175,36 @@ DelayFrame DelayProcessor::tick(DelayFrame input, float feedback, bool pingPong)
   return wet;
 }
 
+DelayTime resolveDelayTime(const TimeScale& scale, float position, bool synced, float tempo, float maximum) {
+  float seconds = toSeconds(scale, position, synced, tempo);
+  if (synced && seconds > maximum) {
+    size_t step = findTimeStep(scale, position);
+    while (step && seconds > maximum) {
+      position = getTimeStepPosition(scale, --step);
+      seconds = toSeconds(scale, position, true, tempo);
+    }
+  }
+  return { position, std::clamp(seconds, scale.minSeconds, maximum) };
+}
+
 void DelayProcessor::processEffect(const ProcessChunk& chunk) {
   const auto* params = chunk.parameters;
   const bool synced = params[SYNC].end >= 0.5f;
   const bool crossfade = params[CROSSFADE].end >= 0.5f;
   const bool pingPong = params[PING_PONG].end >= 0.5f;
+  const float positionL = params[TIME_L].end;
+  const float positionR = params[LINK].end >= 0.5f ? positionL : params[TIME_R].end;
+  writeReadout(chunk.readouts, 0, positionL);
+  writeReadout(chunk.readouts, 1, positionR);
+  writeReadout(chunk.readouts, 2, params[FEEDBACK].end);
+
   const auto framesFor = [&](float position) {
-    const float tempo = chunk.voice->tempo;
-    float seconds = toSeconds(scale, position, synced, tempo);
-    if (synced && seconds > maximum) {
-      size_t step = findTimeStep(scale, position);
-      while (step && seconds > maximum) {
-        seconds = toSeconds(scale, getTimeStepPosition(scale, --step), true, tempo);
-      }
-    }
-    // Целый период сохраняет уровень бесконечных повторов без накопления
-    // потерь от интерполяции. Дробное чтение нужно во время движения Time.
-    return std::max(1.0, std::round((double)std::clamp(seconds, scale.minSeconds, maximum) * rate));
+    const auto time = resolveDelayTime(scale, position, synced, chunk.voice->tempo, maximum);
+    // Целый период сохраняет уровень бесконечных повторов без потерь от интерполяции.
+    return std::max(1.0, std::round((double)time.seconds * rate));
   };
-  const double timeL = framesFor(params[TIME_L].end);
-  const double timeR = framesFor(params[TIME_R].end);
+  const double timeL = framesFor(positionL);
+  const double timeR = positionR == positionL ? timeL : framesFor(positionR);
   const AudioBuffer& input = *chunk.inputs[0];
   AudioBuffer& output = *chunk.outputs[0];
   for (uint32_t i = 0; i < chunk.frames; ++i) {

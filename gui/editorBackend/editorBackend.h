@@ -71,6 +71,8 @@ class EditorBackend {
      */
     virtual bool isExported(ModuleId module, const std::string& parameter) = 0;
 
+    virtual float getTempo() const { return 120.0f; }
+
     /**
      * Показание модуля от звука (D-145): указатель ENV, уровень метра. Пусто, если у модуля такого нет.
      * Показание PEAK чтение забирает, поэтому одно показание читает одно место редактора
