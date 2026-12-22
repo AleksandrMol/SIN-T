@@ -1589,7 +1589,7 @@ TEST_CASE("Hall в главном графе: автоматизация и LFO 
     fixture.apply();
     fixture.engine.noteOn(note(KEY_A4), 1);
     fixture.run(1031, block);
-    fixture.setLive(hall, "size", 40);
+    fixture.setLive(hall, "size", 20);
     fixture.setLive(hall, "attack", 0);
     fixture.setLive(hall, "preDelay", 0);
     return fixture.runStereo(24000, block);

@@ -88,7 +88,7 @@ const ModuleDescriptor REVERB_DESCRIPTOR{
   .parameters = withEffectParameters({
     knob("preDelay", "Pre-Delay", 0, 500, 18, "ms", PARAM_CURVE::QUADRATIC),
     knob("decay", "Decay", .2f, 30, 5, "s", PARAM_CURVE::LOG),
-    knob("size", "Size", 40, 150, 100, "%"),
+    knob("size", "Size", 20, 200, 100, "%"),
     knob("attack", "Attack", 0, 300, 85, "ms"),
     knob("diffusion", "Diffusion", 0, 100, 80, "%"),
     knob("damping", "Damping", 500, 20000, 6800, "Hz", PARAM_CURVE::LOG),

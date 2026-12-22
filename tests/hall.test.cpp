@@ -89,3 +89,23 @@ TEST_CASE("Reverb: reset очищает историю при крайних н�
     CHECK(first == render(true));
   }
 }
+
+TEST_CASE("Hall: Size 20–200 % меняет длину линий до обоих краёв шкалы") {
+  const auto& size = REVERB_DESCRIPTOR.parameters.at(2);
+  CHECK(size.key == "size");
+  CHECK(toReal(size, 0) == 20);
+  CHECK(toReal(size, 1) == 200);
+  CHECK(size.defaultValue == 100);
+
+  for (float scale : {.2f, 1.f, 2.f}) {
+    Hall hall(44100, {.preDelayMs = 0, .size = scale, .attackMs = 0, .modDepthMs = 0});
+    // Дробное чтение первой линии даёт начало на целом кадре перед точкой задержки.
+    const int onset = static_cast<int>(44.1f * 31.13f * scale);
+    for (int i = 0; i < onset; ++i) {
+      const auto [l, r] = hall.process(i == 0, i == 0);
+      REQUIRE(l == 0);
+      REQUIRE(r == 0);
+    }
+    CHECK(std::abs(hall.process(0, 0)[0]) > 0);
+  }
+}

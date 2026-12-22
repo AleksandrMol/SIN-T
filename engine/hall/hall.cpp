@@ -64,7 +64,7 @@ Hall::Hall(float sampleRate, Settings s)
     for (unsigned i = 0; i < 8; ++i)
       this->scatter[j][i].data.resize(std::ceil(ms * 20 * (1 << j) * taps[j][i]) + 1);
   for (unsigned i = 0; i < 8; ++i)
-    this->tank[i].data.resize(std::ceil(ms * (times[i] * 1.5f + 2)) + 2);
+    this->tank[i].data.resize(std::ceil(ms * (times[i] * 2.f + 2)) + 2);
   this->reset();
   this->configure(s);
 }
@@ -86,7 +86,7 @@ void Hall::reset() {
 void Hall::configure(Settings s) {
   if (this->initialized && s == this->settings) return;
   const float ms = this->rate / 1000;
-  const float size = std::clamp(s.size, .4f, 1.5f);
+  const float size = std::clamp(s.size, .2f, 2.f);
   // Пока звучат две позиции, последняя цель ждёт завершения перехода.
   if (!this->position) {
     const bool move = this->initialized && (s.attackMs != this->settings.attackMs ||
@@ -172,12 +172,12 @@ std::array<float, 2> Hall::process(float left, float right) {
       for (auto& line : stage) line.delay = line.target;
     this->lengths = this->targetLengths;
   }
-  // Максимум до первого отражения: 500 + 300 + 113 мс. Потом ждём полный оборот петли.
+  // Максимум до первого отражения: 500 + 300 + 150 мс. Потом ждём полный оборот петли.
   if (this->remaining) --this->remaining;
   if (std::max(std::abs(left), std::abs(right)) > 1e-6f)
     this->remaining = unsigned(this->rate);
   else if (peak > 1e-5f)
-    this->remaining = std::max(this->remaining, unsigned(.12f * this->rate));
+    this->remaining = std::max(this->remaining, unsigned(.16f * this->rate));
 
   const auto& y = this->low;
   return {.18f * (y[0] - y[2] + y[5] + y[7]), .18f * (y[1] + y[3] - y[4] + y[6])};
