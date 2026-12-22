@@ -53,20 +53,39 @@ namespace {
           value(MOD_RATE), value(MOD_DEPTH)});
         this->first = false;
       }
+      if (!this->resampling) {
+        std::copy_n(input.left.begin(), chunk.frames, output.left.begin());
+        std::copy_n(input.right.begin(), chunk.frames, output.right.begin());
+        this->hall->processBlock(output, chunk.frames);
+        return;
+      }
+
+      // Сохраняем фазу каждого кадра хоста, чтобы проиграть выход в том же порядке.
+      AudioBuffer internal;
+      double phase[MAX_CHUNK_FRAMES];
+      bool advance[MAX_CHUNK_FRAMES];
+      unsigned count = 0;
       for (uint32_t i = 0; i < chunk.frames; ++i) {
-        DelayFrame frame{input.left[i], input.right[i]};
-        if (this->resampling) {
-          if (this->pending) --this->pending;
-          if (std::max(std::abs(frame.left), std::abs(frame.right)) > 1e-6f)
-            this->pending = DelayResampler::LATENCY + 2;
+        const DelayFrame frame{input.left[i], input.right[i]};
+        if (this->pending) --this->pending;
+        if (std::max(std::abs(frame.left), std::abs(frame.right)) > 1e-6f)
+          this->pending = DelayResampler::LATENCY + 2;
+        advance[i] = this->converter.pushInput(frame);
+        phase[i] = this->converter.outputPhase();
+        if (advance[i]) {
+          const auto sample = this->converter.readInput();
+          internal.left[count] = sample.left;
+          internal.right[count++] = sample.right;
         }
-        if (!this->resampling || this->converter.pushInput(frame)) {
-          if (this->resampling) frame = this->converter.readInput();
-          const auto [left, right] = this->hall->process(frame.left, frame.right);
-          frame = {left, right};
-          if (this->resampling) this->converter.pushOutput(frame);
+      }
+      this->hall->processBlock(internal, count);
+      unsigned next = 0;
+      for (uint32_t i = 0; i < chunk.frames; ++i) {
+        if (advance[i]) {
+          this->converter.pushOutput({internal.left[next], internal.right[next]});
+          ++next;
         }
-        if (this->resampling) frame = this->converter.readOutput();
+        const auto frame = this->converter.readOutput(phase[i]);
         output.left[i] = frame.left;
         output.right[i] = frame.right;
       }

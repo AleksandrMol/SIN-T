@@ -3,6 +3,8 @@
 #include <array>
 #include <vector>
 
+struct AudioBuffer;
+
 /** Память резервируется при создании, на выходе только отражения. */
 class Hall {
 public:
@@ -20,6 +22,8 @@ public:
 
   explicit Hall(float sampleRate, Settings settings);
   void reset();
+  /** Обрабатывает до MAX_CHUNK_FRAMES внутренних кадров на месте. */
+  void processBlock(AudioBuffer& audio, unsigned frames);
   void configure(Settings settings);
   bool hasTail() const { return this->remaining > 0; }
   std::array<float, 2> process(float left, float right);
@@ -31,6 +35,7 @@ private:
     std::size_t valid = 0;
     unsigned delay = 0, target = 0;
     void write(float value);
+    void delayBlock(float* samples, unsigned frames);
     float push(float value, float blend);
     float tap(unsigned offset, float current) const;
     float read(float frames) const;
@@ -46,6 +51,7 @@ private:
   unsigned position = 0, duration, remaining = 0, modulationFrame = 0;
   std::size_t inputRemaining = 0, scatterRemaining = 0, scatterHistory = 0;
   bool initialized = false;
-  Bus diffuse(float left, float right, float blend);
+  Bus prepareSend(float left, float right, float blend);
+  std::array<float, 2> processTank(float left, float right, const Bus& send, float blend);
   void updateModulation();
 };

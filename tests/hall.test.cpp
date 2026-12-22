@@ -133,3 +133,40 @@ TEST_CASE("Hall: после тишины даже тихий импульс пр
   CHECK(peak > 1e-12f);
   CHECK(difference < peak * 1e-5f);
 }
+
+TEST_CASE("Hall: блоки рассеивания совпадают с посэмпловым путём при смене задержек") {
+  for (float attack : {0.f, 1.f, 85.f, 300.f}) {
+    Hall::Settings settings{.preDelayMs = 0, .attackMs = attack};
+    Hall reference(44100, settings), batched(44100, settings);
+    AudioBuffer audio{};
+    unsigned state = 23;
+    for (unsigned block = 0; block < 4800; ++block) {
+      const unsigned frames = 1 + block % MAX_CHUNK_FRAMES;
+      if (block == 1000 || block == 3500) {
+        settings.attackMs = 300 - settings.attackMs;
+        settings.preDelayMs = block == 1000 ? 20 : 0;
+        reference.configure(settings);
+        batched.configure(settings);
+      }
+      if (block == 3800) {
+        reference.reset();
+        batched.reset();
+        reference.configure(settings);
+        batched.configure(settings);
+      }
+      AudioBuffer expected{};
+      for (unsigned i = 0; i < frames; ++i) {
+        state = state * 1664525u + 1013904223u;
+        const float x = block < 1300 || block > 3300 ? float(state >> 16) / 65536 - .5f : 0;
+        audio.left[i] = x;
+        audio.right[i] = x * -.6f;
+        const auto frame = reference.process(audio.left[i], audio.right[i]);
+        expected.left[i] = frame[0];
+        expected.right[i] = frame[1];
+      }
+      batched.processBlock(audio, frames);
+      REQUIRE(std::equal(audio.left.begin(), audio.left.begin() + frames, expected.left.begin()));
+      REQUIRE(std::equal(audio.right.begin(), audio.right.begin() + frames, expected.right.begin()));
+    }
+  }
+}

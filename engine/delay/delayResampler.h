@@ -20,7 +20,9 @@ class DelayResampler {
     bool pushInput(DelayFrame input);
     DelayFrame readInput() const;
     void pushOutput(DelayFrame output);
-    DelayFrame readOutput() const;
+    double outputPhase() const { return this->phase / this->host; }
+    DelayFrame readOutput(double fraction) const;
+    DelayFrame readOutput() const { return this->readOutput(this->outputPhase()); }
 
   private:
     struct Kernel;

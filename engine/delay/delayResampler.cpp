@@ -115,6 +115,6 @@ void DelayResampler::pushOutput(DelayFrame frame) {
   output.push(frame);
 }
 
-DelayFrame DelayResampler::readOutput() const {
-  return output.interpolate(phase / host);
+DelayFrame DelayResampler::readOutput(double fraction) const {
+  return output.interpolate(fraction);
 }

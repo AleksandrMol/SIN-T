@@ -1,4 +1,5 @@
 #include "hall.h"
+#include "../moduleProcessor/moduleProcessor.h"
 
 #include <algorithm>
 #include <cmath>
@@ -66,8 +67,9 @@ Hall::Hall(float sampleRate, Settings s)
     std::size_t longest = 0;
     for (unsigned i = 0; i < 8; ++i) {
       auto& line = this->scatter[j][i];
-      line.data.resize(std::ceil(ms * 20 * (1 << j) * taps[j][i]) + 1);
-      longest = std::max(longest, line.data.size());
+      const auto history = std::size_t(std::ceil(ms * 20 * (1 << j) * taps[j][i])) + 1;
+      line.data.resize(history + MAX_CHUNK_FRAMES);
+      longest = std::max(longest, history);
     }
     this->scatterHistory += longest;
   }
@@ -147,7 +149,7 @@ void Hall::updateModulation() {
 }
 
 /** Пропускаем только пустые линии. Петля, модуляция и переходы продолжают идти. */
-Hall::Bus Hall::diffuse(float left, float right, float blend) {
+Hall::Bus Hall::prepareSend(float left, float right, float blend) {
   if (left != 0 || right != 0) this->inputRemaining = this->input[0].data.size() + 1;
   float l = 0, r = 0;
   if (this->inputRemaining) {
@@ -157,21 +159,24 @@ Hall::Bus Hall::diffuse(float left, float right, float blend) {
   }
 
   if (l != 0 || r != 0) this->scatterRemaining = this->scatterHistory + 1;
-  if (!this->scatterRemaining) return {};
+  return {l, r, -r, l, -l, r, l, -r};
+}
+
+std::array<float, 2> Hall::process(float left, float right) {
+  const float blend = float(this->position) / this->duration;
+  Bus send = this->prepareSend(left, right, blend);
+  if (!this->scatterRemaining) return this->processTank(left, right, {}, blend);
   --this->scatterRemaining;
-  Bus send{l, r, -r, l, -l, r, l, -r};
   for (auto& stage : this->scatter) {
     for (unsigned i = 0; i < 8; ++i) send[i] = stage[i].push(send[i], blend);
     mix(send, this->direct, this->cross);
   }
-  return send;
+  return this->processTank(left, right, send, blend);
 }
 
-std::array<float, 2> Hall::process(float left, float right) {
+std::array<float, 2> Hall::processTank(float left, float right, const Bus& send, float blend) {
   if (!this->modulationFrame) this->updateModulation();
   --this->modulationFrame;
-  const float blend = float(this->position) / this->duration;
-  const Bus send = this->diffuse(left, right, blend);
 
   Bus feedback;
   float peak = 0;
