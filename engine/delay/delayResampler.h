@@ -30,6 +30,7 @@ class DelayResampler {
       std::shared_ptr<const Kernel> kernel;
       std::vector<DelayFrame> frames;
       size_t next = 0;
+      size_t remaining = 0;
 
       void push(DelayFrame frame);
       DelayFrame interpolate(double phase) const;

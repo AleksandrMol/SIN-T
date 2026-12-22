@@ -201,3 +201,35 @@ TEST_CASE("Delay: при копировании из голоса в главн�
   const auto& scale = *findByKey(module.descriptor->parameters, "timeL")->timeScale;
   CHECK(toSeconds(scale, module.parameters.at("timeL"), false, 120) == doctest::Approx(0.5f));
 }
+
+TEST_CASE("Ресэмплер: тишина сохраняет фазу и не скрывает тихий импульс после паузы") {
+  for (const int rate : {48000, 88200, 96000, 192000}) {
+    CAPTURE(rate);
+    DelayResampler converter;
+    converter.prepare(rate, 44100);
+    const auto render = [&](float amplitude) {
+      std::vector<Stereo> samples;
+      converter.reset();
+      for (int i = 0; i < 2048; ++i) {
+        const float pulse = i == 317 || i == 1193 ? amplitude : 0;
+        const bool advance = converter.pushInput({pulse, -pulse});
+        const bool expected = i == 0 || i * 44100 / rate != (i - 1) * 44100 / rate;
+        REQUIRE(advance == expected);
+        if (advance) converter.pushOutput(converter.readInput());
+        const auto frame = converter.readOutput();
+        samples.push_back({frame.left, frame.right});
+      }
+      return samples;
+    };
+    const auto loud = render(1);
+    const auto quiet = render(0x1p-30f);
+    float peak = 0;
+    for (size_t i = 0; i < loud.size(); ++i) {
+      peak = std::max(peak, std::abs(loud[i].left));
+      REQUIRE(quiet[i].left == loud[i].left * 0x1p-30f);
+      REQUIRE(quiet[i].right == loud[i].right * 0x1p-30f);
+    }
+    CHECK(peak > .1f);
+    CHECK(quiet.back() == Stereo{});
+  }
+}
