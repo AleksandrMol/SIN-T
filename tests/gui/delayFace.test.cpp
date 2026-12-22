@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "../../gui/delayScreen/delayScreen.h"
+#include "../../gui/meshBuilder/meshBuilder.h"
 #include "./editorFixture.h"
 
 TEST_CASE_FIXTURE(EditorFixture, "Delay: Link скрывает Time R и сохраняет положение остальных ручек") {
@@ -54,4 +55,36 @@ TEST_CASE_FIXTURE(EditorFixture, "Delay: модуляция вокруг 250 м�
   CHECK(screen->getWindowSeconds() > window);
   screen->setShape({ 0.001f, 0.002f, 0.5f, true });
   CHECK(screen->getWindowSeconds() < window);
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Delay: фоновая сетка растягивается по времени каждого канала") {
+  struct Screen : DelayScreen {
+    using DelayScreen::DelayScreen;
+    using DelayScreen::build;
+  } screen("delay-screen");
+
+  const auto grid = [&](DelayShape shape) {
+    screen.setShape(shape);
+    MeshBuilder builder;
+    screen.build(builder, { 180, 60 }, 1);
+    std::vector<Rml::Vector2f> lines;
+    for (const auto& vertex : builder.takeMesh().vertices) {
+      if (vertex.colour.alpha == 48 && (vertex.position.y == 0 || vertex.position.y == 30)) {
+        lines.push_back(vertex.position);
+      }
+    }
+    return lines;
+  };
+  const auto hasTick = [](const auto& lines, float x, float y) {
+    return std::ranges::find(lines, Rml::Vector2f(x, y)) != lines.end();
+  };
+  const auto initial = grid({ 0.2f, 0.1f, 0, true });
+  CHECK(hasTick(initial, 40, 0));
+  CHECK(hasTick(initial, 20, 30));
+  const auto edited = grid({ 0.25f, 0.15f, 0, true });
+  CHECK(hasTick(edited, 50, 0));
+  CHECK(hasTick(edited, 30, 30));
+  const auto linked = grid({ 0.25f, 0.25f, 0, false });
+  CHECK(hasTick(linked, 50, 0));
+  CHECK(hasTick(linked, 50, 30));
 }

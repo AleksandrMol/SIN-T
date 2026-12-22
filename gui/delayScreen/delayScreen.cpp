@@ -32,15 +32,28 @@ void DelayScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
 
   const float middle = size.y / 2;
   const float pixel = std::max(1.0f, scale);
-  for (int i = 1; i <= 8; ++i) {
-    const float x = std::round(i * size.x / 9);
-    builder.addRectangle({ x, 0 }, { x + pixel, size.y }, { 154, 128, 207, 32 });
-  }
+  const float left = size.x * this->shape.left / this->windowSeconds;
+  const float right = size.x * this->shape.right / this->windowSeconds;
+
+  const auto drawGrid = [&](float interval, float top, float bottom) {
+    if (interval <= 0) {
+      return;
+    }
+    // При большой разнице времён оставляем каждое N-е деление короткой дорожки.
+    const float stride = std::max(1.0f, std::ceil(6 * pixel / interval));
+    const float spacing = interval * stride;
+    for (float x = spacing; x < size.x; x += spacing) {
+      const float edge = std::round(x);
+      if (edge < size.x) {
+        builder.addRectangle({ edge, top }, { std::min(edge + pixel, size.x), bottom }, { 154, 128, 207, 48 });
+      }
+    }
+  };
+  drawGrid(left, 0, middle);
+  drawGrid(right, middle, size.y);
   builder.addRectangle({ 0, middle }, { size.x, middle + pixel }, { 185, 157, 241, 85 });
 
   // Общая ось времени. В Ping-Pong первое эхо слева, второе через Time R справа.
-  const float left = size.x * this->shape.left / this->windowSeconds;
-  const float right = size.x * this->shape.right / this->windowSeconds;
   for (bool lower : { false, true }) {
     const float interval = lower ? right : left;
     const float step = this->shape.pingPong ? left + right : interval;
