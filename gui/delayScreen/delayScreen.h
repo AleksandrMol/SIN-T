@@ -15,10 +15,12 @@ class DelayScreen : public MeshElement {
   public:
     using MeshElement::MeshElement;
     bool setShape(DelayShape shape);
+    float getWindowSeconds() const;
 
   protected:
     void build(MeshBuilder& builder, Rml::Vector2f size, float scale) override;
 
   private:
     DelayShape shape{};
+    float windowSeconds = 0;
 };

@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "../../gui/delayScreen/delayScreen.h"
 #include "./editorFixture.h"
 
 TEST_CASE_FIXTURE(EditorFixture, "Delay: Link скрывает Time R и сохраняет положение остальных ручек") {
@@ -37,4 +38,20 @@ TEST_CASE_FIXTURE(EditorFixture, "Delay: в голосе видны выбор �
   this->instance->hostTempo = 120;
   this->frame();
   CHECK(this->text(label).find("1/4 · 500 ms") != std::string::npos);
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Delay: модуляция вокруг 250 мс сохраняет масштаб обеих дорожек") {
+  this->apply(AddModule{ "delay" });
+  auto* screen = dynamic_cast<DelayScreen*>(this->get("delay-screen"));
+  REQUIRE(screen);
+  screen->setShape({ 0.25f, 0.1f, 0.5f, false });
+  const float window = screen->getWindowSeconds();
+  for (float time : { 0.249f, 0.251f, 0.24f, 0.26f, 0.25f }) {
+    screen->setShape({ time, 0.1f, 0.5f, false });
+    CHECK(screen->getWindowSeconds() == window);
+  }
+  screen->setShape({ 0.25f, 4.0f, 0.5f, true });
+  CHECK(screen->getWindowSeconds() > window);
+  screen->setShape({ 0.001f, 0.002f, 0.5f, true });
+  CHECK(screen->getWindowSeconds() < window);
 }

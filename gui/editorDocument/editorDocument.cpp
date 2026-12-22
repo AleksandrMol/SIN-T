@@ -248,8 +248,9 @@ R"RML(
   /* Delay (D-172) */
   .block.delay-block { width: 596rem; }
   .delay-accent {
-    width: 36rem; height: 5rem; border-radius: 2rem; margin-right: 8rem;
-    background-color: #bf90ff; box-shadow: #a45bfe70 0rem 0rem 6rem 1rem;
+    width: 36rem; height: 3rem; border-radius: 2rem; margin-right: 8rem;
+    background-color: #dfc3ff;
+    box-shadow: #ae6bff90 0rem 0rem 2rem 1rem, #983fff70 0rem 0rem 6rem 2rem;
   }
   .delay-face { padding: 6rem 10rem; height: 104rem; flex-wrap: nowrap; align-items: center; }
   .delay-display { position: relative; width: 178rem; margin-right: 10rem; }
