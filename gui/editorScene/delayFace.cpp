@@ -95,10 +95,16 @@ bool EditorScene::refreshDelay(const DelayScreenView& view) {
   const float tempo = this->backend.getTempo();
   const float positionL = read("timeL");
   const float positionR = linked ? positionL : read("timeR");
-  const auto left = resolveDelayTime(scale, positionL, synced, tempo, maximum);
-  const auto right = resolveDelayTime(scale, positionR, synced, tempo, maximum);
-
-  bool changed = view.screen->setShape({ left.seconds, right.seconds, read("feedback") * 0.01f, pingPong });
+  const auto resolve = [&](float position) {
+    return resolveDelayTime(scale, position, synced, tempo, maximum);
+  };
+  const auto left = resolve(positionL);
+  const auto right = linked ? left : resolve(positionR);
+  bool changed = view.screen->setShape(
+    { left.seconds, right.seconds, read("feedback") * 0.01f, pingPong },
+    resolve(0).seconds,
+    resolve(1).seconds
+  );
   if (view.body->IsClassSet("linked") != linked) {
     view.body->SetClass("linked", linked);
     changed = true;

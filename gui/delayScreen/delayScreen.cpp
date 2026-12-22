@@ -6,16 +6,18 @@
 
 #include "../meshBuilder/meshBuilder.h"
 
-bool DelayScreen::setShape(DelayShape next) {
-  if (this->shape == next) {
+bool DelayScreen::setShape(DelayShape next, float minSeconds, float maxSeconds) {
+  // Длинный интервал занимает от 1/10 до 1/3 экрана. Логарифмическая
+  // шкала здесь отвечает за масштаб, внутри экрана ось времени линейна.
+  const float period = std::max(next.left, next.right);
+  const float position = maxSeconds > minSeconds
+    ? std::clamp(std::log(period / minSeconds) / std::log(maxSeconds / minSeconds), 0.0f, 1.0f)
+    : 0.5f;
+  const float window = period / std::lerp(0.1f, 1.0f / 3, position);
+  if (this->shape == next && this->windowSeconds == window) {
     return false;
   }
-  // Держим масштаб, пока на экране помещаются от 3 до 10 длинных интервалов.
-  // За границей сдвигаем шкалу ровно настолько, чтобы вернуться в этот диапазон.
-  const float period = std::max(next.left, next.right);
-  this->windowSeconds = this->windowSeconds > 0
-    ? std::clamp(this->windowSeconds, period * 3.25f, period * 10.25f)
-    : period * 4.5f;
+  this->windowSeconds = window;
   this->shape = next;
   this->markDirty();
   return true;

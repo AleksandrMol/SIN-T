@@ -14,7 +14,7 @@ struct DelayShape {
 class DelayScreen : public MeshElement {
   public:
     using MeshElement::MeshElement;
-    bool setShape(DelayShape shape);
+    bool setShape(DelayShape shape, float minSeconds, float maxSeconds);
     float getWindowSeconds() const;
 
   protected:

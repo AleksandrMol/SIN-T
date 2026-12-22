@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include <cmath>
+
 #include "../../gui/delayScreen/delayScreen.h"
 #include "../../gui/meshBuilder/meshBuilder.h"
 #include "./editorFixture.h"
@@ -41,20 +43,16 @@ TEST_CASE_FIXTURE(EditorFixture, "Delay: в голосе видны выбор �
   CHECK(this->text(label).find("1/4 · 500 ms") != std::string::npos);
 }
 
-TEST_CASE_FIXTURE(EditorFixture, "Delay: модуляция вокруг 250 мс сохраняет масштаб обеих дорожек") {
+TEST_CASE_FIXTURE(EditorFixture, "Delay: модуляция вокруг 250 мс меняет шаг линий без скачка") {
   this->apply(AddModule{ "delay" });
   auto* screen = dynamic_cast<DelayScreen*>(this->get("delay-screen"));
   REQUIRE(screen);
-  screen->setShape({ 0.25f, 0.1f, 0.5f, false });
-  const float window = screen->getWindowSeconds();
+  screen->setShape({ 0.25f, 0.1f, 0.5f, false }, 0.001f, 4.0f);
+  const float spacing = 0.25f / screen->getWindowSeconds();
   for (float time : { 0.249f, 0.251f, 0.24f, 0.26f, 0.25f }) {
-    screen->setShape({ time, 0.1f, 0.5f, false });
-    CHECK(screen->getWindowSeconds() == window);
+    screen->setShape({ time, 0.1f, 0.5f, false }, 0.001f, 4.0f);
+    CHECK(time / screen->getWindowSeconds() == doctest::Approx(spacing).epsilon(0.01));
   }
-  screen->setShape({ 0.25f, 4.0f, 0.5f, true });
-  CHECK(screen->getWindowSeconds() > window);
-  screen->setShape({ 0.001f, 0.002f, 0.5f, true });
-  CHECK(screen->getWindowSeconds() < window);
 }
 
 TEST_CASE_FIXTURE(EditorFixture, "Delay: фоновая сетка растягивается по времени каждого канала") {
@@ -64,7 +62,7 @@ TEST_CASE_FIXTURE(EditorFixture, "Delay: фоновая сетка растяг�
   } screen("delay-screen");
 
   const auto grid = [&](DelayShape shape) {
-    screen.setShape(shape);
+    screen.setShape(shape, 0.001f, 4.0f);
     MeshBuilder builder;
     screen.build(builder, { 180, 60 }, 1);
     std::vector<Rml::Vector2f> lines;
@@ -79,12 +77,41 @@ TEST_CASE_FIXTURE(EditorFixture, "Delay: фоновая сетка растяг�
     return std::ranges::find(lines, Rml::Vector2f(x, y)) != lines.end();
   };
   const auto initial = grid({ 0.2f, 0.1f, 0, true });
-  CHECK(hasTick(initial, 40, 0));
-  CHECK(hasTick(initial, 20, 30));
+  const float initialScale = 180 / screen.getWindowSeconds();
+  CHECK(hasTick(initial, std::round(0.2f * initialScale), 0));
+  CHECK(hasTick(initial, std::round(0.1f * initialScale), 30));
   const auto edited = grid({ 0.25f, 0.15f, 0, true });
-  CHECK(hasTick(edited, 50, 0));
-  CHECK(hasTick(edited, 30, 30));
+  const float editedScale = 180 / screen.getWindowSeconds();
+  CHECK(hasTick(edited, std::round(0.25f * editedScale), 0));
+  CHECK(hasTick(edited, std::round(0.15f * editedScale), 30));
   const auto linked = grid({ 0.25f, 0.25f, 0, false });
-  CHECK(hasTick(linked, 50, 0));
-  CHECK(hasTick(linked, 50, 30));
+  const float linkedTick = std::round(180 * 0.25f / screen.getWindowSeconds());
+  CHECK(hasTick(linked, linkedTick, 0));
+  CHECK(hasTick(linked, linkedTick, 30));
+}
+
+TEST_CASE_FIXTURE(EditorFixture, "Delay: при Link деления расходятся по всему диапазону Time в MS") {
+  this->apply(AddModule{ "delay" });
+  const auto id = this->findModule("delay");
+  this->apply(SetParameter{ id, "sync", 0 });
+  auto* screen = dynamic_cast<DelayScreen*>(this->get("delay-screen"));
+  REQUIRE(screen);
+
+  const auto spacing = [&](float position) {
+    this->apply(SetParameter{ id, "timeL", position });
+    const auto& scale = *findByKey(this->model().findModule(id)->descriptor->parameters, "timeL")->timeScale;
+    return toSeconds(scale, position, false, 120) / screen->getWindowSeconds();
+  };
+
+  float previous = spacing(0);
+  for (int step = 1; step <= 8; ++step) {
+    const float current = spacing(step / 8.0f);
+    CHECK(current > previous + 0.01f);
+    previous = current;
+  }
+  for (int step = 7; step >= 0; --step) {
+    const float current = spacing(step / 8.0f);
+    CHECK(current < previous - 0.01f);
+    previous = current;
+  }
 }
