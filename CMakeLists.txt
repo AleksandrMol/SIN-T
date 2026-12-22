@@ -62,6 +62,7 @@ add_library(sint_engine STATIC
   engine/defaultPreset/defaultPreset.cpp
   engine/delay/delayProcessor.cpp
   engine/delay/delayResampler.cpp
+  engine/hall/hall.cpp
   engine/effect/effect.cpp
   engine/engine/engine.cpp
   engine/env/envProcessor.cpp
@@ -215,6 +216,9 @@ target_link_libraries(sint_offline PUBLIC sint_plugin_objects sint_no_editor)
 add_executable(sint_render tools/render/main.cpp)
 target_link_libraries(sint_render PRIVATE sint_offline)
 
+add_executable(sint_hall_preview tools/hallPreview/main.cpp)
+target_link_libraries(sint_hall_preview PRIVATE sint_offline)
+
 if(SINT_BUILD_TESTS)
   include(CTest)
 
@@ -233,6 +237,7 @@ if(SINT_BUILD_TESTS)
     tests/allocationCounter.cpp
     tests/clapPlugin.test.cpp
     tests/delay.test.cpp
+    tests/hall.test.cpp
     tests/engine.test.cpp
     tests/filter.test.cpp
     tests/golden.test.cpp
