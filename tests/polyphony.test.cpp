@@ -1550,3 +1550,51 @@ TEST_CASE("D-164: пауза до первого эха во время длин
   fixture.run(47000);
   CHECK(peak(fixture.run(2048)) > 0.1f);
 }
+
+TEST_CASE("Hall: голос переживает Pre-Delay, освобождается после хвоста и не выделяет память") {
+  const auto render = [](uint32_t block) {
+    TailFixture fixture;
+    const auto hall = fixture.add("reverb", fixture.generator);
+    fixture.set(hall, "mix", 100);
+    fixture.set(hall, "preDelay", 500);
+    fixture.set(hall, "decay", .2f);
+    fixture.connect(fixture.osc, hall);
+    fixture.connect(hall, fixture.getVoiceOutput(fixture.generator));
+    fixture.play(block);
+    CHECK(peak(fixture.run(22000, block)) == 0);
+    const auto tail = fixture.runStereo(16000, block);
+    CHECK(peak(tail.first) > .001f);
+    CHECK(peak(tail.second) > .001f);
+    Samples left(72000), right(72000);
+    const auto before = getThreadMemoryOperations();
+    fixture.engine.process(left.data(), right.data(), left.size());
+    CHECK(getThreadMemoryOperations() == before);
+    CHECK(fixture.engine.readReadout(fixture.lfo, "phase").value() < 0);
+    return tail;
+  };
+  CHECK(render(7) == render(128));
+}
+
+TEST_CASE("Hall в главном графе: автоматизация и LFO независимы от блока хоста") {
+  const auto render = [](uint32_t block, float depth) {
+    PolyFixture fixture;
+    const auto generator = fixture.add("generator");
+    const auto osc = fixture.addSine(generator);
+    const auto hall = fixture.add("reverb");
+    const auto lfo = fixture.add("lfo");
+    fixture.connect(osc, fixture.getVoiceOutput(generator));
+    fixture.connect(generator, hall);
+    fixture.connect(hall, fixture.model->getOutputId());
+    REQUIRE(fixture.model->apply(AddRoute{{{lfo, "out"}, {hall, "damping"}, depth}}).has_value());
+    fixture.apply();
+    fixture.engine.noteOn(note(KEY_A4), 1);
+    fixture.run(1031, block);
+    fixture.setLive(hall, "size", 40);
+    fixture.setLive(hall, "attack", 0);
+    fixture.setLive(hall, "preDelay", 0);
+    return fixture.runStereo(24000, block);
+  };
+  const auto modulated = render(7, .5f);
+  CHECK(modulated == render(128, .5f));
+  CHECK(modulated != render(128, 0));
+}

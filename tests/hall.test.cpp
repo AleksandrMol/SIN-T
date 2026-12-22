@@ -2,6 +2,8 @@
 
 #include <cmath>
 #include "../engine/hall/hall.h"
+#include "../engine/reverb/reverbProcessor.h"
+#include "../engine/moduleProcessor/moduleProcessor.h"
 
 TEST_CASE("Hall: Pre-Delay сдвигает импульс ровно на заданное время") {
   for (int rate : {44100, 48000, 96000}) {
@@ -43,4 +45,47 @@ TEST_CASE("Hall: стереохвост моноимпульса нараста�
   CHECK(middle > early * .001);
   CHECK(late < middle * .001);
   CHECK(late > middle * 1e-7);
+}
+
+
+TEST_CASE("Reverb: Pre-Delay в миллисекундах, ноль и точная настройка в начале шкалы") {
+  const auto& pre = REVERB_DESCRIPTOR.parameters.front();
+  CHECK(pre.key == "preDelay");
+  CHECK(toReal(pre, 0) == 0);
+  CHECK(toReal(pre, 1) == 500);
+  CHECK(toNormalized(pre, 100) > .4f);
+  CHECK(toReal(pre, toNormalized(pre, 18)) == doctest::Approx(18));
+}
+
+TEST_CASE("Reverb: reset очищает историю при крайних настройках и сбрасывает фазу") {
+  for (const int rate : {44100, 96000}) {
+    auto effect = REVERB_DESCRIPTOR.createProcessor();
+    effect->prepare(rate);
+    AudioBuffer input{}, output{};
+    const AudioBuffer* inputs[]{&input};
+    AudioBuffer* outputs[]{&output};
+    std::vector<ParameterRamp> params;
+    for (const auto& p : REVERB_DESCRIPTOR.parameters)
+      params.push_back({p.defaultValue, p.defaultValue});
+    const auto render = [&](bool impulse) {
+      std::vector<float> result;
+      for (int frame = 0; frame < rate; frame += 32) {
+        input.left[0] = impulse && frame == 0 ? 1.f : 0.f;
+        for (size_t i = 0; i < 8; ++i) {
+          const auto& p = REVERB_DESCRIPTOR.parameters[i];
+          const float value = frame < rate / 4 ? p.minValue : p.maxValue;
+          params[i] = {value, value};
+        }
+        effect->process({32, 0, 32, 1, 1, inputs, outputs, params.data(), nullptr, nullptr});
+        result.insert(result.end(), output.right.begin(), output.right.end());
+      }
+      return result;
+    };
+    const auto first = render(true);
+    CHECK(std::ranges::any_of(first, [](float v) { return std::abs(v) > 1e-5f; }));
+    effect->reset();
+    CHECK(std::ranges::all_of(render(false), [](float v) { return v == 0; }));
+    effect->reset();
+    CHECK(first == render(true));
+  }
 }

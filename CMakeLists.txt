@@ -63,6 +63,7 @@ add_library(sint_engine STATIC
   engine/delay/delayProcessor.cpp
   engine/delay/delayResampler.cpp
   engine/hall/hall.cpp
+  engine/reverb/reverbProcessor.cpp
   engine/effect/effect.cpp
   engine/engine/engine.cpp
   engine/env/envProcessor.cpp

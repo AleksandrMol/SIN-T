@@ -103,10 +103,11 @@ std::expected<void, std::string> validateParameter(const ParameterDescriptor& pa
 
 float toReal(const ParameterDescriptor& parameter, float normalized) {
   const float position = std::clamp(normalized, 0.0f, 1.0f);
+  const float fraction = parameter.curve == PARAM_CURVE::QUADRATIC ? position * position : position;
 
   const float real = parameter.curve == PARAM_CURVE::LOG
     ? parameter.minValue * std::pow(parameter.maxValue / parameter.minValue, position)
-    : parameter.minValue + position * (parameter.maxValue - parameter.minValue);
+    : parameter.minValue + fraction * (parameter.maxValue - parameter.minValue);
 
   // Из-за округления float результат может чуть выйти за границу диапазона
   return limitReal(parameter, real);
@@ -117,6 +118,11 @@ float toNormalized(const ParameterDescriptor& parameter, float real) {
 
   if (parameter.curve == PARAM_CURVE::LOG) {
     return std::log(limited / parameter.minValue) / std::log(parameter.maxValue / parameter.minValue);
+  }
+
+  if (parameter.curve == PARAM_CURVE::QUADRATIC) {
+    const double fraction = (double(limited) - parameter.minValue) / (parameter.maxValue - parameter.minValue);
+    return static_cast<float>(std::sqrt(fraction));
   }
 
   return (limited - parameter.minValue) / (parameter.maxValue - parameter.minValue);

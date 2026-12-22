@@ -15,6 +15,7 @@ inline constexpr int MAX_DECIMALS = 6;
 enum class PARAM_CURVE {
   LINEAR,
   LOG,
+  QUADRATIC,
 };
 
 /**

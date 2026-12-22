@@ -9,37 +9,15 @@ namespace {
 
   /** Три слоя попарных вращений сохраняют энергию восьми каналов. */
   void mix(std::array<float, 8>& bus, float a, float b) {
-    for (unsigned bit : {1u, 2u, 4u}) {
-      for (unsigned i = 0; i < 8; ++i) {
-        if (i & bit) continue;
-        const float x = bus[i], y = bus[i + bit];
-        bus[i] = a * x + b * y;
-        bus[i + bit] = b * x - a * y;
-      }
-    }
+    const auto rotate = [&](unsigned i, unsigned j) {
+      const float x = bus[i], y = bus[j];
+      bus[i] = a * x + b * y;
+      bus[j] = b * x - a * y;
+    };
+    for (unsigned i = 0; i < 8; i += 2) rotate(i, i + 1);
+    for (unsigned i : {0u, 1u, 4u, 5u}) rotate(i, i + 2);
+    for (unsigned i = 0; i < 4; ++i) rotate(i, i + 4);
   }
-}
-
-float Hall::Line::push(float value) {
-  if (this->data.empty()) return value;
-  const float previous = this->data[this->cursor];
-  this->data[this->cursor] = value;
-  if (++this->cursor == this->data.size()) this->cursor = 0;
-  return previous;
-}
-
-float Hall::Line::read(float frames) const {
-  const auto whole = static_cast<std::size_t>(frames);
-  auto index = this->cursor + this->data.size() - whole;
-  if (index >= this->data.size()) index -= this->data.size();
-  const auto older = index ? index - 1 : this->data.size() - 1;
-  return std::lerp(this->data[index], this->data[older], frames - whole);
-}
-
-Hall::Hall(float sampleRate, Settings s) {
-  const float ms = sampleRate / 1000;
-  for (auto& line : this->input)
-    line.data.resize(std::lround(ms * std::clamp(s.preDelayMs, 0.f, 500.f)));
 
   // Разные интервалы на каждой ступени размывают фронт импульса.
   constexpr float taps[4][8] = {
@@ -48,49 +26,158 @@ Hall::Hall(float sampleRate, Settings s) {
     {.23f, .91f, .05f, .57f, .74f, .36f, .46f, .16f},
     {.88f, .43f, .66f, .02f, .29f, .59f, .11f, .77f}
   };
-  const float spread = ms * std::clamp(s.attackMs, 0.f, 300.f) / 15;
+  constexpr std::array<float, 8> times{31.13f, 37.71f, 41.17f, 47.83f, 53.41f, 59.93f, 67.19f, 73.79f};
+  constexpr unsigned interval = 32;
+}
+
+void Hall::Line::write(float value) {
+  this->data[this->cursor] = value;
+  if (++this->cursor == this->data.size()) this->cursor = 0;
+  if (this->valid < this->data.size()) ++this->valid;
+}
+
+float Hall::Line::tap(unsigned offset, float current) const {
+  if (!offset) return current;
+  if (offset > this->valid) return 0;
+  return this->data[(this->cursor < offset ? this->data.size() : 0) + this->cursor - offset];
+}
+
+float Hall::Line::push(float value, float blend) {
+  float result = this->tap(this->delay, value);
+  if (this->delay != this->target)
+    result += blend * (this->tap(this->target, value) - result);
+  this->write(value);
+  return result;
+}
+
+float Hall::Line::read(float frames) const {
+  const auto whole = static_cast<unsigned>(frames);
+  const float recent = this->tap(whole, 0);
+  return recent + (frames - whole) * (this->tap(whole + 1, 0) - recent);
+}
+
+Hall::Hall(float sampleRate, Settings s)
+  : rate(sampleRate), duration(std::max(1u, unsigned(sampleRate * .01f))) {
+  const float ms = sampleRate / 1000;
+  for (auto& line : this->input) line.data.resize(std::ceil(ms * 500) + 1);
   for (unsigned j = 0; j < 4; ++j)
     for (unsigned i = 0; i < 8; ++i)
-      this->scatter[j][i].data.resize(std::lround(spread * (1 << j) * taps[j][i]));
+      this->scatter[j][i].data.resize(std::ceil(ms * 20 * (1 << j) * taps[j][i]) + 1);
+  for (unsigned i = 0; i < 8; ++i)
+    this->tank[i].data.resize(std::ceil(ms * (times[i] * 1.5f + 2)) + 2);
+  this->reset();
+  this->configure(s);
+}
 
+void Hall::reset() {
+  // История становится недоступной сразу, обнуление больших буферов не требуется.
+  for (auto& line : this->input) line.valid = 0;
+  for (auto& stage : this->scatter)
+    for (auto& line : stage) line.valid = 0;
+  for (unsigned i = 0; i < 8; ++i) {
+    this->tank[i].valid = 0;
+    this->phase[i] = tau * i / 8;
+  }
+  this->low = {};
+  this->remaining = this->position = this->modulationFrame = 0;
+  this->initialized = false;
+}
+
+void Hall::configure(Settings s) {
+  if (this->initialized && s == this->settings) return;
+  const float ms = this->rate / 1000;
+  const float size = std::clamp(s.size, .4f, 1.5f);
+  // Пока звучат две позиции, последняя цель ждёт завершения перехода.
+  if (!this->position) {
+    const bool move = this->initialized && (s.attackMs != this->settings.attackMs ||
+      s.preDelayMs != this->settings.preDelayMs || s.size != this->settings.size);
+    for (auto& line : this->input) {
+      line.target = std::lround(ms * std::clamp(s.preDelayMs, 0.f, 500.f));
+      if (!move) line.delay = line.target;
+    }
+    const float spread = ms * std::clamp(s.attackMs, 0.f, 300.f) / 15;
+    for (unsigned j = 0; j < 4; ++j) {
+      for (unsigned i = 0; i < 8; ++i) {
+        auto& line = this->scatter[j][i];
+        line.target = std::lround(spread * (1 << j) * taps[j][i]);
+        if (!move) line.delay = line.target;
+      }
+    }
+    for (unsigned i = 0; i < 8; ++i)
+      this->targetLengths[i] = ms * times[i] * size;
+    if (move) this->position = 1;
+    else this->lengths = this->targetLengths;
+  } else {
+    s.attackMs = this->settings.attackMs;
+    s.preDelayMs = this->settings.preDelayMs;
+    s.size = this->settings.size;
+  }
   const float angle = std::clamp(s.diffusion, 0.f, 1.f) * tau / 8;
   this->direct = std::cos(angle);
   this->cross = std::sin(angle);
-  this->pole = std::exp(-tau * std::clamp(s.dampingHz, 500.f, 20000.f) / sampleRate);
+  this->pole = std::exp(-tau * std::clamp(s.dampingHz, 500.f, 20000.f) / this->rate);
   this->depth = ms * std::clamp(s.modDepthMs, 0.f, 2.f);
-  constexpr Bus times{31.13f, 37.71f, 41.17f, 47.83f, 53.41f, 59.93f, 67.19f, 73.79f};
   for (unsigned i = 0; i < 8; ++i) {
-    const float frames = ms * times[i] * std::clamp(s.size, .4f, 1.5f);
-    this->lengths[i] = frames;
-    this->tank[i].data.resize(std::ceil(frames + this->depth) + 2);
-    // За Decay каждая линия теряет 60 дБ на низких частотах.
-    this->gain[i] = std::pow(.001f, frames / (sampleRate * std::clamp(s.decaySeconds, .2f, 30.f)));
-    this->phase[i] = tau * i / 8;
-    this->speed[i] = tau * s.modRateHz * (.71f + .083f * i) / sampleRate;
+    this->gain[i] = std::pow(.001f, this->targetLengths[i] /
+      (this->rate * std::clamp(s.decaySeconds, .2f, 30.f)));
+    this->speed[i] = tau * s.modRateHz * (.71f + .083f * i) / this->rate;
+    if (!this->initialized) this->modulation[i] = this->depth * std::sin(this->phase[i]);
   }
+  this->settings = s;
+  this->initialized = true;
+}
+
+void Hall::updateModulation() {
+  for (unsigned i = 0; i < 8; ++i) {
+    this->phase[i] += interval * this->speed[i];
+    if (this->phase[i] >= tau) this->phase[i] -= tau;
+    const float target = this->depth * std::sin(this->phase[i]);
+    this->step[i] = (target - this->modulation[i]) / interval;
+  }
+  this->modulationFrame = interval;
 }
 
 std::array<float, 2> Hall::process(float left, float right) {
-  const float l = this->input[0].push(left);
-  const float r = this->input[1].push(right);
+  if (!this->modulationFrame) this->updateModulation();
+  --this->modulationFrame;
+  const float blend = float(this->position) / this->duration;
+  const float l = this->input[0].push(left, blend);
+  const float r = this->input[1].push(right, blend);
   Bus send{l, r, -r, l, -l, r, l, -r};
   for (auto& stage : this->scatter) {
-    for (unsigned i = 0; i < 8; ++i) send[i] = stage[i].push(send[i]);
+    for (unsigned i = 0; i < 8; ++i) send[i] = stage[i].push(send[i], blend);
     mix(send, this->direct, this->cross);
   }
 
   Bus feedback;
+  float peak = 0;
   for (unsigned i = 0; i < 8; ++i) {
-    const float delay = this->lengths[i] + this->depth * std::sin(this->phase[i]);
-    this->phase[i] += this->speed[i];
-    if (this->phase[i] >= tau) this->phase[i] -= tau;
-    const float tap = this->tank[i].read(delay);
-    this->low[i] = std::lerp(tap, this->low[i], this->pole);
+    const float offset = this->modulation[i];
+    this->modulation[i] += this->step[i];
+    float tap = this->tank[i].read(this->lengths[i] + offset);
+    if (this->lengths[i] != this->targetLengths[i])
+      tap += blend * (this->tank[i].read(this->targetLengths[i] + offset) - tap);
+    this->low[i] = tap + (this->low[i] - tap) * this->pole;
+    peak = std::max(peak, std::abs(this->low[i]));
     feedback[i] = this->low[i] * this->gain[i];
   }
   mix(feedback, .70710678f, .70710678f);
   for (unsigned i = 0; i < 8; ++i)
-    this->tank[i].push(send[i] + feedback[i]);
+    this->tank[i].write(send[i] + feedback[i]);
+
+  if (this->position && ++this->position > this->duration) {
+    this->position = 0;
+    for (auto& line : this->input) line.delay = line.target;
+    for (auto& stage : this->scatter)
+      for (auto& line : stage) line.delay = line.target;
+    this->lengths = this->targetLengths;
+  }
+  // Максимум до первого отражения: 500 + 300 + 113 мс. Потом ждём полный оборот петли.
+  if (this->remaining) --this->remaining;
+  if (std::max(std::abs(left), std::abs(right)) > 1e-6f)
+    this->remaining = unsigned(this->rate);
+  else if (peak > 1e-5f)
+    this->remaining = std::max(this->remaining, unsigned(.12f * this->rate));
 
   const auto& y = this->low;
   return {.18f * (y[0] - y[2] + y[5] + y[7]), .18f * (y[1] + y[3] - y[4] + y[6])};

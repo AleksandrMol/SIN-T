@@ -3,7 +3,7 @@
 #include <array>
 #include <vector>
 
-/** Звуковой прототип. Настройка до запуска, на выходе только отражения. */
+/** Память резервируется при создании, на выходе только отражения. */
 class Hall {
 public:
   struct Settings {
@@ -15,16 +15,24 @@ public:
     float dampingHz = 6800;
     float modRateHz = 0.32f;
     float modDepthMs = 0.45f;
+    bool operator==(const Settings&) const = default;
   };
 
   explicit Hall(float sampleRate, Settings settings);
+  void reset();
+  void configure(Settings settings);
+  bool hasTail() const { return this->remaining > 0; }
   std::array<float, 2> process(float left, float right);
 
 private:
   struct Line {
     std::vector<float> data;
     std::size_t cursor = 0;
-    float push(float value);
+    std::size_t valid = 0;
+    unsigned delay = 0, target = 0;
+    void write(float value);
+    float push(float value, float blend);
+    float tap(unsigned offset, float current) const;
     float read(float frames) const;
   };
 
@@ -32,6 +40,10 @@ private:
   std::array<Line, 2> input;
   std::array<std::array<Line, 8>, 4> scatter;
   std::array<Line, 8> tank;
-  Bus lengths{}, gain{}, low{}, phase{}, speed{};
-  float depth, pole, direct, cross;
+  Bus lengths{}, targetLengths{}, gain{}, low{}, phase{}, speed{}, modulation{}, step{};
+  Settings settings{};
+  float rate, depth{}, pole{}, direct{}, cross{};
+  unsigned position = 0, duration, remaining = 0, modulationFrame = 0;
+  bool initialized = false;
+  void updateModulation();
 };
