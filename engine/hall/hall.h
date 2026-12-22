@@ -44,6 +44,8 @@ private:
   Settings settings{};
   float rate, depth{}, pole{}, direct{}, cross{};
   unsigned position = 0, duration, remaining = 0, modulationFrame = 0;
+  std::size_t inputRemaining = 0, scatterRemaining = 0, scatterHistory = 0;
   bool initialized = false;
+  Bus diffuse(float left, float right, float blend);
   void updateModulation();
 };

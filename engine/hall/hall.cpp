@@ -60,9 +60,17 @@ Hall::Hall(float sampleRate, Settings s)
   : rate(sampleRate), duration(std::max(1u, unsigned(sampleRate * .01f))) {
   const float ms = sampleRate / 1000;
   for (auto& line : this->input) line.data.resize(std::ceil(ms * 500) + 1);
-  for (unsigned j = 0; j < 4; ++j)
-    for (unsigned i = 0; i < 8; ++i)
-      this->scatter[j][i].data.resize(std::ceil(ms * 20 * (1 << j) * taps[j][i]) + 1);
+  // При автоматизации Attack доступна вся история. На каждой ступени
+  // достаточно дождаться опустошения самой длинной из параллельных линий.
+  for (unsigned j = 0; j < 4; ++j) {
+    std::size_t longest = 0;
+    for (unsigned i = 0; i < 8; ++i) {
+      auto& line = this->scatter[j][i];
+      line.data.resize(std::ceil(ms * 20 * (1 << j) * taps[j][i]) + 1);
+      longest = std::max(longest, line.data.size());
+    }
+    this->scatterHistory += longest;
+  }
   for (unsigned i = 0; i < 8; ++i)
     this->tank[i].data.resize(std::ceil(ms * (times[i] * 2.f + 2)) + 2);
   this->reset();
@@ -78,6 +86,7 @@ void Hall::reset() {
     this->tank[i].valid = 0;
     this->phase[i] = tau * i / 8;
   }
+  this->inputRemaining = this->scatterRemaining = 0;
   this->low = {};
   this->remaining = this->position = this->modulationFrame = 0;
   this->initialized = false;
@@ -137,17 +146,32 @@ void Hall::updateModulation() {
   this->modulationFrame = interval;
 }
 
-std::array<float, 2> Hall::process(float left, float right) {
-  if (!this->modulationFrame) this->updateModulation();
-  --this->modulationFrame;
-  const float blend = float(this->position) / this->duration;
-  const float l = this->input[0].push(left, blend);
-  const float r = this->input[1].push(right, blend);
+/** Пропускаем только пустые линии. Петля, модуляция и переходы продолжают идти. */
+Hall::Bus Hall::diffuse(float left, float right, float blend) {
+  if (left != 0 || right != 0) this->inputRemaining = this->input[0].data.size() + 1;
+  float l = 0, r = 0;
+  if (this->inputRemaining) {
+    --this->inputRemaining;
+    l = this->input[0].push(left, blend);
+    r = this->input[1].push(right, blend);
+  }
+
+  if (l != 0 || r != 0) this->scatterRemaining = this->scatterHistory + 1;
+  if (!this->scatterRemaining) return {};
+  --this->scatterRemaining;
   Bus send{l, r, -r, l, -l, r, l, -r};
   for (auto& stage : this->scatter) {
     for (unsigned i = 0; i < 8; ++i) send[i] = stage[i].push(send[i], blend);
     mix(send, this->direct, this->cross);
   }
+  return send;
+}
+
+std::array<float, 2> Hall::process(float left, float right) {
+  if (!this->modulationFrame) this->updateModulation();
+  --this->modulationFrame;
+  const float blend = float(this->position) / this->duration;
+  const Bus send = this->diffuse(left, right, blend);
 
   Bus feedback;
   float peak = 0;

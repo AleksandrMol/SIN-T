@@ -109,3 +109,27 @@ TEST_CASE("Hall: Size 20–200 % меняет длину линий до обо�
     CHECK(std::abs(hall.process(0, 0)[0]) > 0);
   }
 }
+
+TEST_CASE("Hall: после тишины даже тихий импульс проходит через новые Pre-Delay и Attack") {
+  constexpr int rate = 44100;
+  Hall hall(rate, {.preDelayMs = 0, .decaySeconds = .2f, .attackMs = 0, .modDepthMs = 0});
+  Hall::Settings target{.preDelayMs = 500, .decaySeconds = .2f, .attackMs = 300, .modDepthMs = 0};
+  Hall fresh(rate, target);
+  for (int i = 0; i < 2 * rate; ++i) {
+    if (i == rate) hall.configure(target);
+    hall.process(i == 0, 0);
+  }
+
+  float difference = 0, peak = 0;
+  for (int i = 0; i < rate; ++i) {
+    const float pulse = i == 0 ? 1e-8f : 0;
+    const auto actual = hall.process(0, pulse);
+    const auto expected = fresh.process(0, pulse);
+    for (unsigned ch = 0; ch < 2; ++ch) {
+      difference = std::max(difference, std::abs(actual[ch] - expected[ch]));
+      peak = std::max(peak, std::abs(expected[ch]));
+    }
+  }
+  CHECK(peak > 1e-12f);
+  CHECK(difference < peak * 1e-5f);
+}
