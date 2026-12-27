@@ -8,6 +8,13 @@ namespace {
   static_assert(MAX_CHUNK_FRAMES % 4 == 0);
   using Channels = std::array<std::array<float, MAX_CHUNK_FRAMES>, 8>;
 
+  /** Для 8–16 кадров две копии постоянной длины покрывают весь отрезок.
+   * В перекрытии повторно записываются те же значения. */
+  void copyBlock(float* destination, const float* source, unsigned frames) {
+    std::memcpy(destination, source, 8 * sizeof(float));
+    std::memcpy(destination + (frames - 8), source + (frames - 8), 8 * sizeof(float));
+  }
+
   /** Вращения в том же порядке, что у mix. Соседние кадры независимы. */
   void mixBlock(Channels& channels, float a, float b, unsigned frames) {
     for (unsigned base = 0; base < frames; base += 4) {
@@ -29,6 +36,17 @@ namespace {
 void Hall::Line::delayBlock(float* samples, unsigned frames) {
   const auto capacity = this->data.size();
   const auto start = this->cursor;
+  if (frames <= 16 && this->valid >= this->delay && start + frames < capacity) {
+    const auto offset = (start < this->delay ? capacity : 0) + start - this->delay;
+    if (offset + frames <= capacity) {
+      copyBlock(this->data.data() + start, samples, frames);
+      copyBlock(samples, this->data.data() + offset, frames);
+      this->cursor += frames;
+      this->valid = std::min(capacity, this->valid + frames);
+      return;
+    }
+  }
+
   const auto first = std::min<std::size_t>(frames, capacity - start);
   std::memcpy(this->data.data() + start, samples, first * sizeof(float));
   if (first < frames)
@@ -73,6 +91,18 @@ void Hall::processBlock(AudioBuffer& audio, unsigned frames) {
     }
   }
   if (active) {
+#if defined(__GNUC__) || defined(__clang__)
+    // В коротких блоках работа над одной линией не успевает скрыть задержку памяти.
+    if (frames <= 16) {
+      for (const auto& stage : this->scatter) {
+        for (const auto& line : stage) {
+          const auto read = (line.cursor < line.delay ? line.data.size() : 0) + line.cursor - line.delay;
+          __builtin_prefetch(line.data.data() + read);
+          __builtin_prefetch(line.data.data() + line.cursor, 1);
+        }
+      }
+    }
+#endif
     for (auto& stage : this->scatter) {
       for (unsigned j = 0; j < 8; ++j) stage[j].delayBlock(channels[j].data(), frames);
       mixBlock(channels, this->direct, this->cross, frames);
