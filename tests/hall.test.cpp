@@ -170,3 +170,32 @@ TEST_CASE("Hall: блоки рассеивания совпадают с пос�
     }
   }
 }
+
+TEST_CASE("Hall: петля совпадает по звуку и времени хвоста при крайних Size и модуляции") {
+  for (float rate : {4000.f, 8000.f, 44100.f}) {
+    Hall::Settings settings{.preDelayMs = 0, .decaySeconds = .2f, .size = .2f,
+                            .attackMs = 0, .modRateHz = 5, .modDepthMs = 2};
+    Hall reference(rate, settings), batched(rate, settings);
+    for (unsigned block = 0; block < 4800; ++block) {
+      if (block == 350 || block == 800) {
+        settings.size = block == 350 ? 2.f : .2f;
+        reference.configure(settings);
+        batched.configure(settings);
+      }
+      const unsigned frames = block % 2 ? MAX_CHUNK_FRAMES : 8 + block % 23;
+      AudioBuffer audio{}, expected{};
+      for (unsigned i = 0; i < frames; ++i) {
+        audio.left[i] = block < 900 && i == 0 ? .3f : 0;
+        audio.right[i] = block < 900 && i == 3 ? -.6f : 0;
+        const auto frame = reference.process(audio.left[i], audio.right[i]);
+        expected.left[i] = frame[0];
+        expected.right[i] = frame[1];
+      }
+      batched.processBlock(audio, frames);
+      REQUIRE(std::equal(audio.left.begin(), audio.left.begin() + frames, expected.left.begin()));
+      REQUIRE(std::equal(audio.right.begin(), audio.right.begin() + frames, expected.right.begin()));
+      REQUIRE(batched.hasTail() == reference.hasTail());
+    }
+    CHECK_FALSE(batched.hasTail());
+  }
+}

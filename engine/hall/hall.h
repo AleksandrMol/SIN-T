@@ -54,4 +54,6 @@ private:
   Bus prepareSend(float left, float right, float blend);
   std::array<float, 2> processTank(float left, float right, const Bus& send, float blend);
   void updateModulation();
+  void filterTankLine(unsigned channel, float* filtered, unsigned begin, unsigned end);
+  void updateTail(float left, float right, float peak);
 };

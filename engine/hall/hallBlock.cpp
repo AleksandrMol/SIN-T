@@ -2,6 +2,7 @@
 #include "../moduleProcessor/moduleProcessor.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace {
@@ -70,6 +71,29 @@ void Hall::Line::delayBlock(float* samples, unsigned frames) {
     std::memcpy(samples + missing + contiguous, this->data.data(), (available - contiguous) * sizeof(float));
 }
 
+/** Читаем относительно курсора начала блока. Дробную часть задержки
+ * вычисляем до вычитания номера кадра, как в посэмпловом Line::read. */
+void Hall::filterTankLine(unsigned channel, float* filtered, unsigned begin, unsigned end) {
+  const auto& line = this->tank[channel];
+  const auto capacity = line.data.size();
+  float offset = this->modulation[channel];
+  float low = this->low[channel];
+  for (unsigned i = begin; i < end; ++i) {
+    const float delay = this->lengths[channel] + offset;
+    offset += this->step[channel];
+    const auto whole = static_cast<unsigned>(delay);
+    const auto distance = whole - i;
+    const auto index = (line.cursor < distance ? capacity : 0) + line.cursor - distance;
+    const float recent = distance <= line.valid ? line.data[index] : 0;
+    const float older = distance < line.valid ? line.data[index ? index - 1 : capacity - 1] : 0;
+    const float tap = recent + (delay - whole) * (older - recent);
+    low = tap + (low - tap) * this->pole;
+    filtered[i] = low;
+  }
+  this->modulation[channel] = offset;
+  this->low[channel] = low;
+}
+
 void Hall::processBlock(AudioBuffer& audio, unsigned frames) {
   if (frames < 8 || this->position) {
     for (unsigned i = 0; i < frames; ++i) {
@@ -108,11 +132,50 @@ void Hall::processBlock(AudioBuffer& audio, unsigned frames) {
       mixBlock(channels, this->direct, this->cross, frames);
     }
   }
+  // При Size 20 % и глубине 2 мс кратчайшая задержка равна 4,226 мс.
+  // Все чтения должны обращаться к истории до начала блока.
+  if (this->rate < 8000) {
+    for (unsigned i = 0; i < frames; ++i) {
+      Bus send;
+      for (unsigned j = 0; j < 8; ++j) send[j] = channels[j][i];
+      const auto [l, r] = this->processTank(audio.left[i], audio.right[i], send, 0);
+      audio.left[i] = l;
+      audio.right[i] = r;
+    }
+    return;
+  }
+
+  // Обновление модуляции делит блок на участки с постоянным шагом.
+  // Сначала читаем все восемь линий, затем смешиваем и записываем обратную связь.
+  alignas(16) Channels filtered{};
+  for (unsigned begin = 0; begin < frames;) {
+    if (!this->modulationFrame) this->updateModulation();
+    const unsigned count = std::min(frames - begin, this->modulationFrame);
+    for (unsigned j = 0; j < 8; ++j) {
+      this->filterTankLine(j, filtered[j].data(), begin, begin + count);
+    }
+    this->modulationFrame -= count;
+    begin += count;
+  }
+
   for (unsigned i = 0; i < frames; ++i) {
-    Bus send;
-    for (unsigned j = 0; j < 8; ++j) send[j] = channels[j][i];
-    const auto [l, r] = this->processTank(audio.left[i], audio.right[i], send, 0);
-    audio.left[i] = l;
-    audio.right[i] = r;
+    float peak = 0;
+    for (const auto& line : filtered) peak = std::max(peak, std::abs(line[i]));
+    this->updateTail(audio.left[i], audio.right[i], peak);
+    audio.left[i] = .18f * (filtered[0][i] - filtered[2][i] + filtered[5][i] + filtered[7][i]);
+    audio.right[i] = .18f * (filtered[1][i] + filtered[3][i] - filtered[4][i] + filtered[6][i]);
+  }
+  for (unsigned j = 0; j < 8; ++j)
+    for (unsigned i = 0; i < frames; ++i) filtered[j][i] *= this->gain[j];
+  mixBlock(filtered, .70710678f, .70710678f, frames);
+  for (unsigned j = 0; j < 8; ++j) {
+    auto& line = this->tank[j];
+    auto cursor = line.cursor;
+    for (unsigned i = 0; i < frames; ++i) {
+      line.data[cursor] = channels[j][i] + filtered[j][i];
+      if (++cursor == line.data.size()) cursor = 0;
+    }
+    line.cursor = cursor;
+    line.valid = std::min(line.data.size(), line.valid + frames);
   }
 }

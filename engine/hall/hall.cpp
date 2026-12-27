@@ -201,13 +201,16 @@ std::array<float, 2> Hall::processTank(float left, float right, const Bus& send,
       for (auto& line : stage) line.delay = line.target;
     this->lengths = this->targetLengths;
   }
+  this->updateTail(left, right, peak);
+  const auto& y = this->low;
+  return {.18f * (y[0] - y[2] + y[5] + y[7]), .18f * (y[1] + y[3] - y[4] + y[6])};
+}
+
+void Hall::updateTail(float left, float right, float peak) {
   // Максимум до первого отражения: 500 + 300 + 150 мс. Потом ждём полный оборот петли.
   if (this->remaining) --this->remaining;
   if (std::max(std::abs(left), std::abs(right)) > 1e-6f)
     this->remaining = unsigned(this->rate);
   else if (peak > 1e-5f)
     this->remaining = std::max(this->remaining, unsigned(.16f * this->rate));
-
-  const auto& y = this->low;
-  return {.18f * (y[0] - y[2] + y[5] + y[7]), .18f * (y[1] + y[3] - y[4] + y[6])};
 }
