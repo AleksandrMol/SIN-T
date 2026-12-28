@@ -1,8 +1,11 @@
 #include <doctest/doctest.h>
 
+#include <bit>
+#include <cstdint>
 #include <cmath>
 #include <vector>
 
+#include "../engine/delay/delayConvolution.h"
 #include "../engine/delay/delayProcessor.h"
 #include "../engine/preset/preset.h"
 #include "../engine/moduleCatalog/moduleCatalog.h"
@@ -231,5 +234,24 @@ TEST_CASE("Ресэмплер: тишина сохраняет фазу и не 
     }
     CHECK(peak > .1f);
     CHECK(quiet.back() == Stereo{});
+  }
+}
+
+TEST_CASE("Ресэмплер: свёртка побитово сохраняет порядок суммирования обоих каналов") {
+  // Разные смещения окна и фазы, все варианты остатка, включая 42 выходных отвода.
+  for (size_t count = 40; count <= 180; ++count) {
+    CAPTURE(count);
+    std::vector<DelayFrame> frames(count + count % 2);
+    std::vector<float> weights(count + count % 4);
+    auto* samples = frames.data() + count % 2;
+    auto* phase = weights.data() + count % 4;
+    for (size_t i = 0; i < count; ++i) {
+      samples[i] = {(float)std::sin(i * .71), (float)std::cos(i * .23)};
+      phase[i] = (float)std::cos(i * .39) / (i + 1);
+    }
+    const auto expected = delay_detail::convolve<false>(samples, phase, count);
+    const auto actual = delay_detail::convolve(samples, phase, count);
+    CHECK(std::bit_cast<uint32_t>(actual.left) == std::bit_cast<uint32_t>(expected.left));
+    CHECK(std::bit_cast<uint32_t>(actual.right) == std::bit_cast<uint32_t>(expected.right));
   }
 }

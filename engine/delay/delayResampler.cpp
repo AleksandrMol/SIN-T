@@ -1,4 +1,5 @@
 #include "./delayResampler.h"
+#include "./delayConvolution.h"
 
 #include <algorithm>
 #include <cmath>
@@ -79,34 +80,6 @@ void DelayResampler::History::push(DelayFrame frame) {
   frames[next] = frames[next + kernel->taps] = frame;
 }
 
-namespace {
-  inline DelayFrame convolve(const DelayFrame* samples, const float* weights, size_t count) {
-    // Четыре независимые суммы в прежнем порядке. Явные индексы позволяют
-    // держать их в регистрах и умножать сразу несколько стереопар.
-    DelayFrame partial[4]{};
-    const auto accumulate = [](DelayFrame& pair, DelayFrame sample, float weight) {
-      pair.left += sample.left * weight;
-      pair.right += sample.right * weight;
-    };
-    size_t i = 0;
-    for (; i + 4 <= count; i += 4) {
-      accumulate(partial[0], samples[i], weights[i]);
-      accumulate(partial[1], samples[i + 1], weights[i + 1]);
-      accumulate(partial[2], samples[i + 2], weights[i + 2]);
-      accumulate(partial[3], samples[i + 3], weights[i + 3]);
-    }
-    DelayFrame sum;
-    for (const auto& pair : partial) {
-      sum.left += pair.left;
-      sum.right += pair.right;
-    }
-    for (; i < count; ++i) {
-      accumulate(sum, samples[i], weights[i]);
-    }
-    return sum;
-  }
-}
-
 DelayFrame DelayResampler::History::interpolate(double fraction) const {
   if (!remaining) return {};
   const unsigned phaseIndex = (unsigned)(fraction * Kernel::PHASES + 0.5);
@@ -114,8 +87,8 @@ DelayFrame DelayResampler::History::interpolate(double fraction) const {
   const DelayFrame* samples = frames.data() + next;
   // У выходного ядра шаг равен единице, длина известна при компиляции.
   constexpr size_t outputTaps = LATENCY + 2;
-  if (kernel->taps == outputTaps) return convolve(samples, weights, outputTaps);
-  return convolve(samples, weights, kernel->taps);
+  if (kernel->taps == outputTaps) return delay_detail::convolve(samples, weights, outputTaps);
+  return delay_detail::convolve(samples, weights, kernel->taps);
 }
 
 bool DelayResampler::pushInput(DelayFrame frame) {
