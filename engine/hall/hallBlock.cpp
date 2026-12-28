@@ -78,6 +78,30 @@ void Hall::filterTankLine(unsigned channel, float* filtered, unsigned begin, uns
   const auto capacity = line.data.size();
   float offset = this->modulation[channel];
   float low = this->low[channel];
+  const auto filter = [&](unsigned i, float recent, float older, float fraction) {
+    const float tap = recent + fraction * (older - recent);
+    low = tap + (low - tap) * this->pole;
+    filtered[i] = low;
+  };
+
+  // Пока целая часть задержки постоянна, обе точки интерполяции идут
+  // подряд. Проверяем историю и границы кольца сразу для всего участка.
+  const auto initial = static_cast<unsigned>(this->lengths[channel] + offset);
+  const auto firstDistance = initial - begin;
+  const auto start = (line.cursor < firstDistance ? capacity : 0) + line.cursor - firstDistance;
+  if (firstDistance < line.valid && start > 0 && start + (end - begin) <= capacity) {
+    const auto* samples = line.data.data() + start;
+    const float whole = static_cast<float>(initial);
+    for (; begin < end; ++begin) {
+      const float delay = this->lengths[channel] + offset;
+      if (static_cast<unsigned>(delay) != initial) break;
+      const float fraction = delay - whole;
+      offset += this->step[channel];
+      filter(begin, samples[0], samples[-1], fraction);
+      ++samples;
+    }
+  }
+  // При смене целой части продолжаем с того же кадра и той же фазы.
   for (unsigned i = begin; i < end; ++i) {
     const float delay = this->lengths[channel] + offset;
     offset += this->step[channel];
@@ -86,9 +110,7 @@ void Hall::filterTankLine(unsigned channel, float* filtered, unsigned begin, uns
     const auto index = (line.cursor < distance ? capacity : 0) + line.cursor - distance;
     const float recent = distance <= line.valid ? line.data[index] : 0;
     const float older = distance < line.valid ? line.data[index ? index - 1 : capacity - 1] : 0;
-    const float tap = recent + (delay - whole) * (older - recent);
-    low = tap + (low - tap) * this->pole;
-    filtered[i] = low;
+    filter(i, recent, older, delay - whole);
   }
   this->modulation[channel] = offset;
   this->low[channel] = low;
@@ -114,27 +136,29 @@ void Hall::processBlock(AudioBuffer& audio, unsigned frames) {
       for (unsigned j = 0; j < 8; ++j) channels[j][i] = send[j];
     }
   }
+#if defined(__GNUC__) || defined(__clang__)
+  // Окно может пересекать границу кэш-линии и конец кольца.
+  const auto prefetch = [frames](const Line& line, unsigned distance) {
+    const auto capacity = line.data.size();
+    const auto read = (line.cursor < distance ? capacity : 0) + line.cursor - distance;
+    const auto address = [&](std::size_t index) {
+      return line.data.data() + (index < capacity ? index : index - capacity);
+    };
+    __builtin_prefetch(address(read));
+    __builtin_prefetch(address(read + frames - 1));
+    __builtin_prefetch(address(line.cursor), 1);
+    __builtin_prefetch(address(line.cursor + frames - 1), 1);
+    // Между краями длинного окна может лежать ещё одна линия (64 байта).
+    if (frames > 16) {
+      __builtin_prefetch(address(read + 16));
+      __builtin_prefetch(address(line.cursor + 16), 1);
+    }
+  };
+#endif
   if (active) {
 #if defined(__GNUC__) || defined(__clang__)
-    // Окно может пересекать границу кэш-линии и конец кольца.
-    for (const auto& stage : this->scatter) {
-      for (const auto& line : stage) {
-        const auto capacity = line.data.size();
-        const auto read = (line.cursor < line.delay ? capacity : 0) + line.cursor - line.delay;
-        const auto address = [&](std::size_t index) {
-          return line.data.data() + (index < capacity ? index : index - capacity);
-        };
-        __builtin_prefetch(address(read));
-        __builtin_prefetch(address(read + frames - 1));
-        __builtin_prefetch(address(line.cursor), 1);
-        __builtin_prefetch(address(line.cursor + frames - 1), 1);
-        // Между краями длинного окна может лежать ещё одна линия (64 байта).
-        if (frames > 16) {
-          __builtin_prefetch(address(read + 16));
-          __builtin_prefetch(address(line.cursor + 16), 1);
-        }
-      }
-    }
+    for (const auto& stage : this->scatter)
+      for (const auto& line : stage) prefetch(line, line.delay);
 #endif
     for (auto& stage : this->scatter) {
       for (unsigned j = 0; j < 8; ++j) stage[j].delayBlock(channels[j].data(), frames);
@@ -154,6 +178,12 @@ void Hall::processBlock(AudioBuffer& audio, unsigned frames) {
     return;
   }
 
+#if defined(__GNUC__) || defined(__clang__)
+  // Позиция первого отвода даёт ориентир, даже если модуляция сдвинет окно.
+  for (unsigned j = 0; j < 8; ++j) {
+    prefetch(this->tank[j], static_cast<unsigned>(this->lengths[j] + this->modulation[j]));
+  }
+#endif
   // Обновление модуляции делит блок на участки с постоянным шагом.
   // Сначала читаем все восемь линий, затем смешиваем и записываем обратную связь.
   alignas(16) Channels filtered{};

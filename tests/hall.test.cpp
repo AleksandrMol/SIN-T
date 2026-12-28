@@ -177,6 +177,13 @@ TEST_CASE("Hall: петля совпадает по звуку и времени
                             .attackMs = 0, .modRateHz = 5, .modDepthMs = 2};
     Hall reference(rate, settings), batched(rate, settings);
     for (unsigned block = 0; block < 4800; ++block) {
+      // При скачке глубины позиция чтения может пройти несколько целых
+      // отсчётов внутри одного блока, в том числе на затухающем хвосте.
+      if (block == 271 || block == 297 || block == 951 || block == 987) {
+        settings.modDepthMs = 2.f - settings.modDepthMs;
+        reference.configure(settings);
+        batched.configure(settings);
+      }
       if (block == 350 || block == 800) {
         settings.size = block == 350 ? 2.f : .2f;
         reference.configure(settings);
