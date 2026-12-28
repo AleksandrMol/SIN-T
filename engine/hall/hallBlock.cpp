@@ -116,13 +116,22 @@ void Hall::processBlock(AudioBuffer& audio, unsigned frames) {
   }
   if (active) {
 #if defined(__GNUC__) || defined(__clang__)
-    // В коротких блоках работа над одной линией не успевает скрыть задержку памяти.
-    if (frames <= 16) {
-      for (const auto& stage : this->scatter) {
-        for (const auto& line : stage) {
-          const auto read = (line.cursor < line.delay ? line.data.size() : 0) + line.cursor - line.delay;
-          __builtin_prefetch(line.data.data() + read);
-          __builtin_prefetch(line.data.data() + line.cursor, 1);
+    // Окно может пересекать границу кэш-линии и конец кольца.
+    for (const auto& stage : this->scatter) {
+      for (const auto& line : stage) {
+        const auto capacity = line.data.size();
+        const auto read = (line.cursor < line.delay ? capacity : 0) + line.cursor - line.delay;
+        const auto address = [&](std::size_t index) {
+          return line.data.data() + (index < capacity ? index : index - capacity);
+        };
+        __builtin_prefetch(address(read));
+        __builtin_prefetch(address(read + frames - 1));
+        __builtin_prefetch(address(line.cursor), 1);
+        __builtin_prefetch(address(line.cursor + frames - 1), 1);
+        // Между краями длинного окна может лежать ещё одна линия (64 байта).
+        if (frames > 16) {
+          __builtin_prefetch(address(read + 16));
+          __builtin_prefetch(address(line.cursor + 16), 1);
         }
       }
     }
