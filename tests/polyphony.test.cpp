@@ -665,11 +665,12 @@ TEST_CASE_FIXTURE(PolyFixture, "Смена Unison во время звука п�
 }
 
 TEST_CASE("Унисон не зависит от размера блока, в том числе при смене числа подголосов: сравнение до бита (D-008, D-106)") {
-  const auto render = [](uint32_t blockSize) {
+  const auto render = [](WAVE_TYPE wave, uint32_t blockSize) {
     PolyFixture fixture;
     const ModuleId generator = fixture.add("generator");
     const ModuleId osc = fixture.add("oscillator", generator);
 
+    fixture.set(osc, "wave", (float)wave);
     fixture.set(osc, "unison", 3.0f);
     fixture.set(osc, "detune", 30.0f);
     fixture.set(osc, "width", 70.0f);
@@ -689,6 +690,9 @@ TEST_CASE("Унисон не зависит от размера блока, в �
     play(107);
     fixture.engine.noteOn(note(KEY_A4), 0.8f);
     play(1003);
+    fixture.setLive(osc, "pan", -63.0f);
+    fixture.setLive(osc, "phase", 270.0f);
+    play(941);
     fixture.setLive(osc, "unison", 7.0f);
     fixture.setLive(osc, "detune", 60.0f);
     play(1511);
@@ -700,13 +704,16 @@ TEST_CASE("Унисон не зависит от размера блока, в �
     return result;
   };
 
-  const std::vector<float> reference = render(256);
+  for (const auto wave : { WAVE_TYPE::SIN, WAVE_TYPE::SQR, WAVE_TYPE::SAW, WAVE_TYPE::TNG }) {
+    CAPTURE((int)wave);
+    const std::vector<float> reference = render(wave, 256);
 
-  REQUIRE(peak(reference) > 0.1f);
+    REQUIRE(peak(reference) > 0.1f);
 
-  for (const uint32_t blockSize : { 1u, 7u, 33u, 1000u }) {
-    CAPTURE(blockSize);
-    CHECK((render(blockSize) == reference));
+    for (const uint32_t blockSize : { 1u, 7u, 33u, 1000u }) {
+      CAPTURE(blockSize);
+      CHECK((render(wave, blockSize) == reference));
+    }
   }
 }
 

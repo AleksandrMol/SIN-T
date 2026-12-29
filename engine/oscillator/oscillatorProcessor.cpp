@@ -338,6 +338,10 @@ void OscillatorProcessor::process(const ProcessChunk& chunk) {
     // Без модуляции высоты частота на участке постоянна: шаг фазы считается один раз
     const bool isSteadyFrequency = frequency.start == frequency.end;
 
+    // При смене унисона громкость может меняться даже при неподвижной панораме (Width 0).
+    const bool isSteadyGain = gain.start == gain.end
+      && leftGain.start == leftGain.end && rightGain.start == rightGain.end;
+
     if (isSteadyFrequency) {
       voice.oscillator.setFreq(frequency.start);
     }
@@ -347,12 +351,12 @@ void OscillatorProcessor::process(const ProcessChunk& chunk) {
         voice.oscillator.setFreq(chunk.at(frequency, frame));
       }
 
-      voice.oscillator.setVolume(volumes[frame] * chunk.at(gain, frame));
+      voice.oscillator.setVolume(volumes[frame] * (isSteadyGain ? gain.start : chunk.at(gain, frame)));
       voice.oscillator.setPhaseOffset(phaseOffsets[frame]);
       voice.oscillator.doSample();
 
-      output.left[frame] += voice.oscillator.currentSample * chunk.at(leftGain, frame);
-      output.right[frame] += voice.oscillator.currentSample * chunk.at(rightGain, frame);
+      output.left[frame] += voice.oscillator.currentSample * (isSteadyGain ? leftGain.start : chunk.at(leftGain, frame));
+      output.right[frame] += voice.oscillator.currentSample * (isSteadyGain ? rightGain.start : chunk.at(rightGain, frame));
     }
 
     if (isSegmentEnd) {

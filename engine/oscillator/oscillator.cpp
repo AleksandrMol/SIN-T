@@ -46,27 +46,12 @@ void Oscillator::stopWave() {
 };
 
 /**
- * Установить значение громкости
- */
-void Oscillator::setVolume(float volume) {
-  this->volume = volume;
-};
-
-/**
  * Установить частоту дискретизации. Меняет и значение шага фазы.
  */
 void Oscillator::setSampleRate(float sample_rate) {
   this->sampleRate = sample_rate;
   this->setPhaseStep();
 }
-
-/**
- * Установить значение частоты. Меняет и значение шага фазы.
- */
-void Oscillator::setFreq(float freq) {
-  this->freq = freq;
-  this->setPhaseStep();
-};
 
 /**
  * Поставить фазу, доля периода 0..1. Начало ноты (D-105)
@@ -76,24 +61,10 @@ void Oscillator::setPhase(float phase) {
 }
 
 /**
- * Сдвиг фазы, доля периода 0..1. Действует сразу, в том числе на звучащую ноту (D-105)
- */
-void Oscillator::setPhaseOffset(float offset) {
-  this->phaseOffset = offset;
-}
-
-/**
  * Установить тип волны
  */
 void Oscillator::setWave(WAVE_TYPE waveType) {
   this->waveType = waveType;
-}
-
-/**
- * Установить шаг фазы
- */
-void Oscillator::setPhaseStep() {
-  this->phaseStep = this->freq / this->sampleRate;
 }
 
 /**
@@ -135,26 +106,4 @@ float Oscillator::calculateWave(float phase) {
   }
 
   return value * this->volume;
-}
-
-/**
- * Высчитывает и меняет значение текущего семпла
- */
-void Oscillator::doSample() {
-  // Сдвиг не больше периода, поэтому одного вычитания хватает. При нулевом сдвиге фаза та же до бита.
-  // Пока сдвиг меняется, настоящий шаг фазы отличается от phaseStep и polyBLEP сглаживает разрыв чуть неточно
-  float shifted = this->phase + this->phaseOffset;
-
-  if (shifted >= 1.0f) {
-    shifted -= 1.0f;
-  }
-
-  this->currentSample = this->calculateWave(shifted);
-
-  this->phase += this->phaseStep;
-
-  // Удерживаем фазу в пределах от 0.0 до 1.0, чтобы избежать переполнения float
-  if (this->phase >= 1.0f) {
-    this->phase -= 1.0f;
-  }
 }
