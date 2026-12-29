@@ -29,6 +29,7 @@
 ## Инструменты разработки
 
 - При уборке вынести из `gui/editorScene/editorScene.cpp` сборку панелей отдельных модулей по примеру `gui/editorScene/delayFace.cpp`, из `gui/editorDocument/editorDocument.cpp` выделить стили панелей.
+- При уборке вынести из `engine/filter/filterProcessor.cpp` расчёт АЧХ для экрана отдельно от обработки звука. В `tests/filter.test.cpp` отделить тесты переходов и модуляции с FilterStream от измерений АЧХ.
 - При уборке выделить из `engine/executionPlan/executionPlan.cpp` обход графа и расчёт достижимости, из `engine/engine/engine.cpp` управление переходами планов. В `tests/liveChanges.test.cpp` отделить многопоточный стенд от проверок живых правок. Из `tests/polyphony.test.cpp` вынести общий PolyFixture и отдельно проверки хвостов D-164.
 
 - Счётчик до уборки (D-074, D-080): 3 из 5, отсчёт с 18 ноября, когда влита вторая уборка `cleanup-2`. 20 ноября влиты этапы 5 (`stage5-context-menu`) и 6 (`stage6-matrix-focus`) и ускорения редактора (`editor-speedups`).

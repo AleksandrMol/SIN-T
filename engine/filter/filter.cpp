@@ -40,10 +40,3 @@ float Filter::getAlpha(float cutoff) const {
 float Filter::calculateOut(float in) {
   return this->calculateOut(in, this->alpha);
 };
-
-float Filter::calculateOut(float in, float alpha) {
-  float output = this->previousOut + alpha * (in - this->previousOut);
-  this->previousOut = output;
-  return output;
-};
-

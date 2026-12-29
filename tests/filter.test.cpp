@@ -409,6 +409,35 @@ namespace {
   };
 }
 
+TEST_CASE("Фильтр 6 дБ/окт сохраняет историю резонансного звена при Res 0 (D-113)") {
+  for (const auto type : { FILTER_TYPE::LOW_PASS, FILTER_TYPE::HIGH_PASS }) {
+    CAPTURE((int)type);
+    FilterStream stream;
+    stream.parameters[RES] = {};
+    stream.input.left[0] = 1.0f;
+    stream.input.right[0] = -0.5f;
+    stream.run(type, 1, 1);
+
+    // При Res 0 на выходе только первое звено. Восстановим по нему историю полосы.
+    const float g = (float)std::tan(std::numbers::pi * CUTOFF_HZ / SAMPLE_RATE);
+    Svf reference;
+    reference.process(stream.output.left[0], Svf::getCoefficients(g, std::numbers::sqrt2_v<float>));
+
+    FilterStream dry = stream;
+    dry.input = {};
+    dry.run(type, 1, 1);
+    const float first = dry.output.left[0];
+    const float band = reference.process(first, Svf::getCoefficients(g, 0.05f)).band;
+    const float expected = first + (20.0f * std::numbers::sqrt2_v<float> - 1.0f) * 0.05f * band;
+
+    stream.input = {};
+    stream.parameters[RES] = { 100, 100 };
+    stream.run(type, 1, 1);
+    CHECK(stream.output.left[0] == doctest::Approx(expected));
+    CHECK(stream.output.right[0] == doctest::Approx(-0.5f * expected));
+  }
+}
+
 TEST_CASE("A-032: смена типа и крутизны на резонансе продолжает прежний сигнал") {
   using enum FILTER_TYPE;
   float baseline = 0;

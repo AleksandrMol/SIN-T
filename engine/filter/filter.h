@@ -11,7 +11,11 @@ class Filter {
     /**
      * Шаг обработки с готовым коэффициентом: так куску не нужно считать экспоненту на каждый сэмпл
      */
-    float calculateOut(float in, float alpha);
+    float calculateOut(float in, float alpha) {
+      float output = this->previousOut + alpha * (in - this->previousOut);
+      this->previousOut = output;
+      return output;
+    }
 
     /**
      * Коэффициент для частоты среза
