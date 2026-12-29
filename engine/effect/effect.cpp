@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <utility>
 
 namespace {
   constexpr float PERCENT = 100.0f;
@@ -13,12 +12,31 @@ namespace {
   // Показатель степени: удвоение Level даёт +10 дБ, то есть множитель 10^(10/20) = 2^показатель
   constexpr double LEVEL_EXPONENT = 1.6609640474436813; // log₂10 / 2
 
+  struct MixCoefficients {
+    float wetLeft;
+    float wetRight;
+    float dryLeft;
+    float dryRight;
+    float gain;
+
+    void apply(const AudioBuffer& dry, AudioBuffer& wet, uint32_t frame) const {
+      wet.left[frame] = this->gain * (this->wetLeft * wet.left[frame] + this->dryLeft * dry.left[frame]);
+      wet.right[frame] = this->gain * (this->wetRight * wet.right[frame] + this->dryRight * dry.right[frame]);
+    }
+  };
+
   /**
-   * Баланс по Pan -1..1: ближний к стороне канал остаётся как был, дальний затухает (D-111).
-   * Сигнал уже стерео, поэтому это не панорама с постоянной мощностью
+   * Pan ослабляет дальний канал. У сухого сигнала баланс зеркальный (D-109).
+   * Level применяется после сложения, чтобы сохранить порядок округления.
    */
-  std::pair<float, float> toBalance(float position) {
-    return { std::min(1.0f, 1.0f - position), std::min(1.0f, 1.0f + position) };
+  MixCoefficients mixCoefficients(float mix, float pan, float gain) {
+    const float wet = mix / PERCENT;
+    const float dry = 1.0f - wet;
+    const float position = pan / PAN_RANGE;
+    const float left = std::min(1.0f, 1.0f - position);
+    const float right = std::min(1.0f, 1.0f + position);
+
+    return { wet * left, wet * right, dry * right, dry * left, gain };
   }
 }
 
@@ -56,6 +74,10 @@ std::vector<ParameterDescriptor> withEffectParameters(std::vector<ParameterDescr
 }
 
 float toLevelGain(float level) {
+  if (level == LEVEL_UNITY) {
+    return 1.0f;
+  }
+
   return (float)std::pow((double)std::max(level, 0.0f) / (double)LEVEL_UNITY, LEVEL_EXPONENT);
 }
 
@@ -64,21 +86,21 @@ void mixEffectOutput(const ProcessChunk& chunk, uint32_t firstParameter, const A
   const ParameterRamp& pan = chunk.parameters[firstParameter + 1];
   const ParameterRamp& level = chunk.parameters[firstParameter + 2];
 
-  // Степень считается только на концах куска, между ними множитель интерполируется
-  const ParameterRamp gain = { toLevelGain(level.start), toLevelGain(level.end) };
+  const float startGain = toLevelGain(level.start);
+  if (mix.start == mix.end && pan.start == pan.end && level.start == level.end) {
+    // Как и ParameterRamp::at, приводим постоянный Mix −0 к +0 для побитового совпадения.
+    const auto coefficients = mixCoefficients(mix.start + 0.0f, pan.start, startGain);
+    for (uint32_t frame = 0; frame < chunk.frames; frame++) {
+      coefficients.apply(dry, wet, frame);
+    }
+    return;
+  }
 
+  // При модуляции Level интерполируем усиление, а не положение ручки.
+  const ParameterRamp gain = { startGain, level.start == level.end ? startGain : toLevelGain(level.end) };
   for (uint32_t frame = 0; frame < chunk.frames; frame++) {
-    const float wetAmount = chunk.at(mix, frame) / PERCENT;
-    const float dryAmount = 1.0f - wetAmount;
-    const float position = chunk.at(pan, frame) / PAN_RANGE;
-    const float value = chunk.at(gain, frame);
-
-    // Обработанный сигнал уходит в сторону Pan, сухой — в противоположную
-    const auto [wetLeft, wetRight] = toBalance(position);
-    const auto [dryLeft, dryRight] = toBalance(-position);
-
-    wet.left[frame] = value * (wetAmount * wetLeft * wet.left[frame] + dryAmount * dryLeft * dry.left[frame]);
-    wet.right[frame] = value * (wetAmount * wetRight * wet.right[frame] + dryAmount * dryRight * dry.right[frame]);
+    const auto coefficients = mixCoefficients(chunk.at(mix, frame), chunk.at(pan, frame), chunk.at(gain, frame));
+    coefficients.apply(dry, wet, frame);
   }
 }
 

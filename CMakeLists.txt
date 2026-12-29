@@ -239,6 +239,7 @@ if(SINT_BUILD_TESTS)
     tests/allocationCounter.cpp
     tests/clapPlugin.test.cpp
     tests/delay.test.cpp
+    tests/effect.test.cpp
     tests/hall.test.cpp
     tests/engine.test.cpp
     tests/filter.test.cpp
