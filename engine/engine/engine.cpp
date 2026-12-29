@@ -342,6 +342,11 @@ void Engine::reset() {
     processor->rewind();
   }
 
+  // Главный граф уже при startMainModulation читает выходы последнего голоса напрямую.
+  for (float* output : this->plan->lastVoiceOutputs) {
+    *output = 0.0f;
+  }
+
   for (auto& [source, previous] : this->plan->previousVoiceOutputs) {
     previous = 0.0f;
   }

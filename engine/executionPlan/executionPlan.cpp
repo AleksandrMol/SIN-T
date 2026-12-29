@@ -607,6 +607,12 @@ std::unique_ptr<ExecutionPlan> compilePlan(
       continue;
     }
 
+    for (auto& [module, outputs] : slot.generator->getLastOutputs()) {
+      for (float& output : outputs) {
+        plan->lastVoiceOutputs.push_back(&output);
+      }
+    }
+
     for (const ModuleSlots& voice : slot.generator->getVoiceSlots()) {
       for (const auto& [member, state] : voice) {
         plan->voiceProcessors.push_back(state.processor.get());

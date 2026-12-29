@@ -151,6 +151,7 @@ struct ExecutionPlan {
   // Исполняемые эффекты → останутся подключёнными к выходу после завершения перехода.
   std::map<ModuleProcessor*, bool> effects;
   std::vector<ModuleProcessor*> voiceProcessors; // Для rewind при reset, включая отключённые генераторы
+  std::vector<float*> lastVoiceOutputs; // Для reset, включая выходы без активных маршрутов
   std::vector<ModuleProcessor*> sharedModulators; // Глобальные экземпляры общих модуляторов (D-005)
   std::map<ModuleId, std::span<BaseValue>> bases; // Адреса базовых значений всех модулей
   // Выход последнего голоса → значение завершённого шага для других генераторов (D-162).

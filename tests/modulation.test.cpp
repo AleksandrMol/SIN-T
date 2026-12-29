@@ -1552,6 +1552,49 @@ TEST_CASE_FIXTURE(ModulationFixture, "Неверный темп заменяет
   CHECK(render(240.0f) != reference);
 }
 
+TEST_CASE_FIXTURE(ModulationFixture, "Reset очищает Velocity последнего голоса до запуска главного графа") {
+  const Voice voice = this->addDcGenerator();
+  const ModuleId dc = this->addMainDc();
+  bool reconnect = false;
+
+  SUBCASE("Прямой маршрут") {
+    this->route(voice.generator, dc, "level", 1.0f, "velocity");
+  }
+  SUBCASE("Через глобальный модулятор") {
+    const ModuleId pass = this->add("test.pass");
+    this->route(voice.generator, pass, "value", 1.0f, "velocity");
+    this->route(pass, dc, "level");
+  }
+  SUBCASE("Маршрут отсутствует в момент сброса") {
+    this->route(voice.generator, dc, "level", 1.0f, "velocity");
+    reconnect = true;
+  }
+
+  this->apply();
+  this->engine.noteOn(note(KEY_A4), 0.75f);
+  const Samples reference = this->run(129);
+  REQUIRE(reference.back() == 0.75f);
+
+  if (reconnect) {
+    REQUIRE(this->model->apply(RemoveRoute{ { voice.generator, "velocity" }, { dc, "level" } }).has_value());
+    this->apply();
+  }
+  this->engine.reset();
+  if (reconnect) {
+    this->route(voice.generator, dc, "level", 1.0f, "velocity");
+    this->apply();
+  }
+  CHECK(peak(this->run(64)) == 0.0f);
+
+  for (const uint32_t block : { 1u, 17u, 64u }) {
+    this->engine.noteOn(note(KEY_C5), 0.25f);
+    REQUIRE(this->settle() == 0.25f);
+    this->engine.reset();
+    this->engine.noteOn(note(KEY_A4), 0.75f);
+    CHECK((this->run(129, block) == reference));
+  }
+}
+
 TEST_CASE_FIXTURE(ModulationFixture, "Reset отпускает последнюю ноту") {
   const ModuleId dc = this->addMainDc();
   const ModuleId env = this->addEnv(std::nullopt, 0.001f, 10.0f, 1.0f, 0.01f);
