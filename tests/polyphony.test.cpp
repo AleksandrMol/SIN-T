@@ -1569,7 +1569,9 @@ TEST_CASE("Hall: голос переживает Pre-Delay, освобождае
     fixture.connect(hall, fixture.getVoiceOutput(fixture.generator));
     fixture.play(block);
     CHECK(peak(fixture.run(22000, block)) == 0);
+    CHECK(fixture.engine.readReadout(hall, "wetPeak").value() == 0);
     const auto tail = fixture.runStereo(16000, block);
+    CHECK(fixture.engine.readReadout(hall, "wetPeak").value() > 0);
     CHECK(peak(tail.first) > .001f);
     CHECK(peak(tail.second) > .001f);
     Samples left(72000), right(72000);
@@ -1577,6 +1579,7 @@ TEST_CASE("Hall: голос переживает Pre-Delay, освобождае
     fixture.engine.process(left.data(), right.data(), left.size());
     CHECK(getThreadMemoryOperations() == before);
     CHECK(fixture.engine.readReadout(fixture.lfo, "phase").value() < 0);
+    CHECK(fixture.engine.readReadout(hall, "wetPeak").value() == 0);
     return tail;
   };
   CHECK(render(7) == render(128));

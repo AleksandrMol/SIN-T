@@ -25,6 +25,10 @@ public:
   /** Обрабатывает до MAX_CHUNK_FRAMES внутренних кадров на месте. */
   void processBlock(AudioBuffer& audio, unsigned frames);
   void configure(Settings settings);
+  // Смещение двух линий петли в миллисекундах для экрана Reverb.
+  std::array<float, 2> modulationMs() const {
+    return { this->modulation[0] * 1000 / this->rate, this->modulation[2] * 1000 / this->rate };
+  }
   bool hasTail() const { return this->remaining > 0; }
   std::array<float, 2> process(float left, float right);
 

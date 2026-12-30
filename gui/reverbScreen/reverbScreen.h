@@ -13,9 +13,16 @@ struct ReverbShape {
   float end() const { return peak() + 0.12f + 0.58f * decay; }
 };
 
+struct ReverbActivity {
+  float light = 0, sweep = 0, motionA = 0, motionB = 0;
+  bool operator==(const ReverbActivity&) const = default;
+};
+
 class ReverbScreen : public MeshElement {
   public:
     using MeshElement::MeshElement;
+    bool setActivity(ReverbActivity next);
+    const ReverbActivity& getActivity() const { return this->activity; }
     void refresh(const ModuleInstance& module);
     const ReverbShape& getShape() const { return this->shape; }
 
@@ -24,4 +31,5 @@ class ReverbScreen : public MeshElement {
 
   private:
     ReverbShape shape{};
+    ReverbActivity activity{};
 };

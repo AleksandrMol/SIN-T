@@ -292,8 +292,29 @@ bool EditorScene::refreshReadouts(const std::set<ModuleId>& focus) {
     isChanged |= this->refreshDelay(view);
   }
 
+  // D-117. При большом выделении ограничиваем только живые показания.
+  const auto focused = [&](const auto& view) { return focus.contains(view.module); };
+  const bool animate = focus.size() <= 10 ||
+    std::ranges::count_if(this->envScreens, focused) + std::ranges::count_if(this->lfoScreens, focused) +
+    std::ranges::count_if(this->reverbScreens, [&](const auto& entry) { return focus.contains(entry.first); }) <= 10;
+
+  for (const auto& [id, screen] : this->reverbScreens) {
+    ReverbActivity activity;
+    if (animate && focus.contains(id)) {
+      const auto read = [&](const char* key) { return this->backend.readReadout(id, key).value_or(0); };
+      const float peak = read("wetPeak");
+      if (peak > 0) {
+        activity.light = std::clamp(1.f + static_cast<float>(std::log10(static_cast<double>(peak)) / 5.0), 0.f, 1.f);
+        activity.sweep = read("sweep");
+        activity.motionA = read("motionA");
+        activity.motionB = read("motionB");
+      }
+    }
+    isChanged |= screen->setActivity(activity);
+  }
+
   const auto readPointer = [&](ModuleId module, const char* key) -> std::optional<float> {
-    if (focus.contains(module)) {
+    if (animate && focus.contains(module)) {
       const auto position = this->backend.readReadout(module, key);
 
       if (position && *position >= 0.0f) {
@@ -312,7 +333,7 @@ bool EditorScene::refreshReadouts(const std::set<ModuleId>& focus) {
     const bool random = view.screen->getShape().empty();
     isChanged |= view.screen->setPointer(random ? std::nullopt : readPointer(view.module, LFO_PHASE_READOUT));
 
-    if (random && focus.contains(view.module)) {
+    if (random && animate && focus.contains(view.module)) {
       if (auto history = this->backend.readHistory(view.module, LFO_HISTORY_READOUT)) {
         isChanged |= view.screen->setHistory(std::move(*history));
       }

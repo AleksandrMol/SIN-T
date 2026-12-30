@@ -20,6 +20,13 @@ namespace {
   }
 }
 
+bool ReverbScreen::setActivity(ReverbActivity next) {
+  if (this->activity == next) return false;
+  this->activity = next;
+  this->markDirty();
+  return true;
+}
+
 void ReverbScreen::refresh(const ModuleInstance& module) {
   const auto read = [&](const char* key) {
     const auto& parameter = *findByKey(module.descriptor->parameters, key);
@@ -83,6 +90,7 @@ void ReverbScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) 
                              std::array{ top, top, bottom, bottom });
   }
 
+  const auto& live = this->activity;
   const float spacing = std::lerp(1.4f, 4.2f, this->shape.size) * scale;
   for (unsigned i = 0; i < 256; ++i) {
     const float x = start + (i + 0.5f) * spacing;
@@ -90,9 +98,22 @@ void ReverbScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) 
     if (i % 3 && variation(2 * i) > this->shape.diffusion) continue;
     const float age = std::max(0.0f, (x - peak) / (end - peak));
     const float brightness = std::exp(-age * std::lerp(5.0f, 0.3f, this->shape.damping));
-    const float level = envelope(x) * std::lerp(0.25f, 0.98f, variation(2 * i + 1));
-    builder.addRectangle({ x, base - height * level }, { x + pixel, base },
+    // Мягкий фронт подсветки. Сама огибающая остаётся неподвижной.
+    const float position = (x - start) / (end - start);
+    const float light = live.light * std::clamp((1.15f * live.sweep - position) / .15f, 0.f, 1.f);
+    const float motion = i % 2 ? live.motionA : live.motionB;
+    const float amplitude = std::lerp(0.25f, 0.98f, variation(2 * i + 1));
+    const float level = envelope(x) * std::clamp(amplitude + light * motion * .13f, .05f, 1.f);
+    const float y = base - height * level;
+    builder.addRectangle({ x, y }, { x + pixel, base },
                          { 106, 234, 255, static_cast<Rml::byte>(215 * brightness) });
+    if (light > 0) {
+      const float intensity = light * std::sqrt(brightness);
+      builder.addRectangle({ x - pixel, y }, { x + 2 * pixel, base },
+                           { 46, 218, 255, static_cast<Rml::byte>(78 * intensity) });
+      builder.addRectangle({ x, y }, { x + pixel, base },
+                           { 218, 255, 255, static_cast<Rml::byte>(250 * intensity) });
+    }
   }
   builder.addLine(curve, 4 * scale, { 56, 205, 255, 54 });
   builder.addLine(curve, 1.4f * scale, { 133, 244, 255, 255 });

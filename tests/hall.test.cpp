@@ -67,7 +67,7 @@ TEST_CASE("Reverb: reset очищает историю при крайних н�
     std::vector<ParameterRamp> params;
     for (const auto& p : REVERB_DESCRIPTOR.parameters)
       params.push_back({p.defaultValue, p.defaultValue});
-    const auto render = [&](bool impulse) {
+    const auto render = [&](bool impulse, ReadoutCell* cells = nullptr) {
       std::vector<float> result;
       for (int frame = 0; frame < rate; frame += 32) {
         input.left[0] = impulse && frame == 0 ? 1.f : 0.f;
@@ -76,7 +76,7 @@ TEST_CASE("Reverb: reset очищает историю при крайних н�
           const float value = frame < rate / 4 ? p.minValue : p.maxValue;
           params[i] = {value, value};
         }
-        effect->process({32, 0, 32, 1, 1, inputs, outputs, params.data(), nullptr, nullptr});
+        effect->process({32, 0, 32, 1, 1, inputs, outputs, params.data(), nullptr, nullptr, cells});
         result.insert(result.end(), output.right.begin(), output.right.end());
       }
       return result;
@@ -86,7 +86,8 @@ TEST_CASE("Reverb: reset очищает историю при крайних н�
     effect->reset();
     CHECK(std::ranges::all_of(render(false), [](float v) { return v == 0; }));
     effect->reset();
-    CHECK(first == render(true));
+    ReadoutCell cells[MAX_MODULE_READOUTS];
+    CHECK(first == render(true, cells));
   }
 }
 

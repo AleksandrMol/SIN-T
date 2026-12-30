@@ -15,6 +15,8 @@ namespace {
     ReverbProcessor() : EffectProcessor(MIX) {}
 
     void prepare(float sampleRate) override {
+      this->release = std::exp(-1.f / (.065f * sampleRate));
+      this->sweepStep = 1.f / (.45f * sampleRate);
       const float rate = std::min(sampleRate, 44100.f);
       this->resampling = sampleRate > rate;
       if (this->resampling) this->converter.prepare(sampleRate, rate);
@@ -25,6 +27,7 @@ namespace {
     void reset() override {
       if (this->hall) this->hall->reset();
       if (this->resampling) this->converter.reset();
+      this->peak = this->sweep = 0;
       this->pending = 0;
       this->first = true;
     }
@@ -41,7 +44,35 @@ namespace {
     bool resampling = false;
     bool first = true;
 
+    float release = 0, sweepStep = 0;
+    float peak = 0, sweep = 0;
+
     void processEffect(const ProcessChunk& chunk) override {
+      this->renderWet(chunk);
+      if (!chunk.readouts) {
+        this->peak = this->sweep = 0;
+        return;
+      }
+
+      // До Mix. Сглаженный пик не пропускает короткие отражения между кадрами GUI.
+      const auto& wet = *chunk.outputs[0];
+      for (uint32_t i = 0; i < chunk.frames; ++i) {
+        const float level = std::max(std::abs(wet.left[i]), std::abs(wet.right[i]));
+        this->peak = std::max(level, this->peak * this->release);
+        if (this->peak < 1e-5f) {
+          this->peak = this->sweep = 0;
+        } else {
+          this->sweep = std::min(1.f, this->sweep + this->sweepStep);
+        }
+      }
+      const auto motion = this->hall->modulationMs();
+      writeReadout(chunk.readouts, 0, this->peak);
+      writeReadout(chunk.readouts, 1, this->sweep);
+      writeReadout(chunk.readouts, 2, this->peak ? motion[0] : 0);
+      writeReadout(chunk.readouts, 3, this->peak ? motion[1] : 0);
+    }
+
+    void renderWet(const ProcessChunk& chunk) {
       const auto* p = chunk.parameters;
       const auto& input = *chunk.inputs[0];
       auto& output = *chunk.outputs[0];
@@ -114,6 +145,7 @@ const ModuleDescriptor REVERB_DESCRIPTOR{
     knob("modRate", "Mod Rate", .05f, 5, .32f, "Hz", PARAM_CURVE::LOG),
     knob("modDepth", "Mod Depth", 0, 2, .45f, "ms"),
   }, 50),
+  .readouts = { { "wetPeak" }, { "sweep" }, { "motionA" }, { "motionB" } },
   .isAllowedInPoly = true,
   .createProcessor = []() -> std::unique_ptr<ModuleProcessor> { return std::make_unique<ReverbProcessor>(); },
 };

@@ -58,3 +58,59 @@ TEST_CASE_FIXTURE(EditorFixture, "Reverb: экран в голосе отсле�
   CHECK(screen->getShape().size == 1);
   CHECK(screen->getShape().damping == 0);
 }
+
+TEST_CASE_FIXTURE(EditorFixture, "Reverb: живые отражения только в фокусе, до десяти экранов, без лишних кадров") {
+  this->apply(AddModule{ "reverb" });
+  const auto id = this->findModule("reverb");
+  const auto generator = this->findModule("generator");
+  const auto output = this->model().getOutputId();
+  this->apply(Disconnect{ { generator, "out", output, "in" } });
+  this->apply(Connect{ { generator, "out", id, "in" } });
+  this->apply(Connect{ { id, "out", output, "in" } });
+  for (int i = 0; i < 10; ++i) this->apply(AddModule{ "lfo" });
+  std::set<ModuleId> focus{ id, generator };
+  for (const auto& [key, module] : this->model().getModules()) {
+    if (!module.owner && module.descriptor->type == "lfo") focus.insert(key);
+  }
+
+  REQUIRE(this->plugin->activate(this->plugin, 48000, 1, 256));
+  auto& engine = this->instance->engine;
+  std::array<float, 256> left{}, right{};
+  const auto process = [&]() { engine.process(left.data(), right.data(), 256); };
+  auto* screen = dynamic_cast<ReverbScreen*>(this->get("reverb-screen"));
+  REQUIRE(screen);
+  this->view->setFocused({ id });
+  process();
+  this->frame();
+  CHECK(screen->getActivity().light == 0);
+  this->view->setFocused({});
+  engine.noteOn({ -1, 0, 0, 60 }, 1);
+  for (int i = 0; i < 50; ++i) process();
+  this->frame();
+  CHECK(screen->getActivity().light == 0);
+  this->view->setFocused(focus);
+  this->frame();
+  CHECK(screen->getActivity().light == 0);
+  focus.erase(*focus.rbegin());
+  this->view->setFocused(focus);
+  this->frame();
+  const auto live = screen->getActivity();
+  CHECK(live.light > 0);
+  CHECK_FALSE(this->view->update());
+  process();
+  CHECK(this->view->update());
+  CHECK(screen->getActivity().sweep > live.sweep);
+  CHECK(screen->getActivity().motionA != live.motionA);
+  CHECK_FALSE(this->view->update());
+  this->view->setFocused({});
+  this->frame();
+  CHECK(screen->getActivity().light == 0);
+  this->view->setFocused({ id });
+  this->frame();
+  CHECK(screen->getActivity().light > 0);
+  this->plugin->reset(this->plugin);
+  this->frame();
+  CHECK(screen->getActivity().light == 0);
+  CHECK_FALSE(this->view->update());
+  this->plugin->deactivate(this->plugin);
+}
