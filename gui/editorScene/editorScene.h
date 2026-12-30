@@ -21,6 +21,7 @@ class ReverbScreen;
 struct ReverbScreenView {
   ModuleId module;
   ReverbScreen* screen;
+  Rml::Element* balance;
   Rml::Element* modes;
 };
 

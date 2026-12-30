@@ -246,7 +246,7 @@ R"RML(
   .knob-divider { width: 0; margin: 4rem 3rem 8rem; border-left: 1rem #0b0d10; border-right: 1rem #ffffff14; }
 
   /* Reverb */
-  .block.reverb-block { width: 696rem; }
+  .block.reverb-block { width: 760rem; }
   .reverb-accent {
     background-color: #a2f5ff;
     box-shadow: #49dce890 0rem 0rem 2rem 1rem, #36caff70 0rem 0rem 6rem 2rem;
@@ -263,7 +263,8 @@ R"RML(
   .reverb-mode.available:hover { color: #a2f5ff; }
   .reverb-mode.is-on { color: #a2f5ff; decorator: linear-gradient(180deg, #00889960 0%, #05cde040 100%), plate(display 2rem none); }
   .reverb-screen { display: block; height: 112rem; }
-  .reverb-controls { width: 256rem; }
+  .reverb-controls { width: 320rem; }
+  .reverb-controls .knob-row { justify-content: flex-start; }
   .reverb-controls .knob-cell { width: 64rem; }
   .reverb-controls .knob-row:first-child { margin-top: 0; }
   .reverb-face .knob-divider { height: 132rem; margin: 0 8rem; }

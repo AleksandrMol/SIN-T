@@ -126,7 +126,7 @@ std::map<ModuleId, ModulePosition> computeLayout(const SynthModel& model, std::o
     const auto& module = *model.findModule(id);
     if (module.isStub()) continue;
     const auto& type = module.descriptor->type;
-    const float width = type == "reverb" ? 696 : type == "delay" ? 596 : 252;
+    const float width = type == "reverb" ? 760 : type == "delay" ? 596 : 252;
     columnLeft[column + 1] = std::max(columnLeft[column + 1], COLUMN_WIDTH + width - 252);
   }
   for (size_t i = 1; i < columnLeft.size(); ++i) {

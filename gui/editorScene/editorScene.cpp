@@ -172,6 +172,7 @@ void EditorScene::refresh(const std::set<ModuleId>& heldModules) {
     const auto& module = *model.findModule(view.module);
     view.screen->refresh(module);
     const int type = (int)module.parameters.at("type");
+    view.balance->SetClass("hidden", type != 1);
     for (int i = 0; i < view.modes->GetNumChildren(); ++i) {
       view.modes->GetChild(i)->SetClass("is-on", i == type);
     }

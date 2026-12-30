@@ -1608,3 +1608,22 @@ TEST_CASE("Hall в главном графе: автоматизация и LFO 
   CHECK(modulated == render(128, .5f));
   CHECK(modulated != render(128, 0));
 }
+
+TEST_CASE("Room: после отпускания ноты слышны ранние отражения, затем голос освобождается") {
+  TailFixture fixture;
+  const auto room = fixture.add("reverb", fixture.generator);
+  fixture.set(room, "type", 1);
+  fixture.set(room, "mix", 100);
+  fixture.set(room, "erBalance", 0);
+  fixture.set(room, "preDelay", 500);
+  fixture.set(room, "decay", 30);
+  fixture.connect(fixture.osc, room);
+  fixture.connect(room, fixture.getVoiceOutput(fixture.generator));
+  fixture.play();
+  CHECK(peak(fixture.run(22000)) == 0);
+  const auto tail = fixture.runStereo(9000);
+  CHECK(peak(tail.first) > .001f);
+  CHECK(peak(tail.second) > .001f);
+  fixture.run(16000);
+  CHECK(fixture.engine.readReadout(fixture.lfo, "phase").value() < 0);
+}

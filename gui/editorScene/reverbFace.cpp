@@ -21,7 +21,6 @@ void EditorScene::buildReverbFace(Rml::Element* body, const ModuleInstance& modu
   }
   auto* frame = addElement(display, "div", "face-screen");
   auto* screen = dynamic_cast<ReverbScreen*>(addElement(frame, "reverb-screen", "reverb-screen"));
-  this->reverbScreens.push_back({ module.id, screen, modes });
 
   const auto knobs = [&](Rml::Element* row, std::initializer_list<const char*> keys) {
     for (const char* key : keys) {
@@ -29,7 +28,8 @@ void EditorScene::buildReverbFace(Rml::Element* body, const ModuleInstance& modu
     }
   };
   auto* controls = addElement(body, "div", "reverb-controls");
-  knobs(addElement(controls, "div", "knob-row"), { "preDelay", "attack", "decay", "size" });
+  knobs(addElement(controls, "div", "knob-row"), { "preDelay", "attack", "decay", "size", "erBalance" });
+  this->reverbScreens.push_back({ module.id, screen, this->knobs.back().cell, modes });
   knobs(addElement(controls, "div", "knob-row"), { "diffusion", "damping", "modRate", "modDepth" });
   addElement(body, "div", "knob-divider");
   knobs(addElement(body, "div", "effect-output"), { "mix", "pan", "level" });

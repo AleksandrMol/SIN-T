@@ -65,6 +65,7 @@ add_library(sint_engine STATIC
   engine/hall/hall.cpp
   engine/hall/hallBlock.cpp
   engine/reverb/reverbProcessor.cpp
+  engine/reverb/roomReflections.cpp
   engine/effect/effect.cpp
   engine/engine/engine.cpp
   engine/env/envProcessor.cpp

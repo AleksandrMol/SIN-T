@@ -1,4 +1,5 @@
 #include "reverbProcessor.h"
+#include "roomReflections.h"
 
 #include "../delay/delayResampler.h"
 #include "../effect/effect.h"
@@ -8,37 +9,53 @@
 #include <optional>
 
 namespace {
-  enum Parameter { PRE_DELAY, DECAY, SIZE, ATTACK, DIFFUSION, DAMPING, MOD_RATE, MOD_DEPTH, MIX, PAN, LEVEL, TYPE };
+  enum Parameter { PRE_DELAY, DECAY, SIZE, ATTACK, DIFFUSION, DAMPING, MOD_RATE, MOD_DEPTH, MIX, PAN, LEVEL, TYPE, ER_BALANCE };
 
   // D-178. У каждой ветки своя история, включая обе стороны ресэмплера.
   struct ReverbPath {
-    void prepare(float sampleRate) {
+    void prepare(float sampleRate, bool room) {
       const float rate = std::min(sampleRate, 44100.f);
       this->resampling = sampleRate > rate;
       if (this->resampling) this->converter.prepare(sampleRate, rate);
       this->hall.emplace(rate, Hall::Settings{});
+      if (room) this->early.emplace(rate);
     }
 
     void reset() {
       if (this->hall) this->hall->reset();
+      if (this->early) this->early->reset();
       if (this->resampling) this->converter.reset();
       this->pending = 0;
     }
 
     bool hasTail() const {
-      return this->pending || (this->hall && this->hall->hasTail());
+      const bool late = this->hall && this->hall->hasTail();
+      return this->pending || (this->early ? this->early->hasTail(late) : late);
     }
 
     std::optional<Hall> hall;
+    std::optional<RoomReflections> early;
     DelayResampler converter;
     unsigned pending = 0;
     bool resampling = false;
+
+    void processInternal(AudioBuffer& audio, unsigned frames) {
+      if (!this->early) {
+        this->hall->processBlock(audio, frames);
+        return;
+      }
+      AudioBuffer input;
+      std::copy_n(audio.left.begin(), frames, input.left.begin());
+      std::copy_n(audio.right.begin(), frames, input.right.begin());
+      this->hall->processBlock(audio, frames);
+      this->early->mix(input, audio, frames);
+    }
 
     void render(const AudioBuffer& input, AudioBuffer& output, uint32_t frames) {
       if (!this->resampling) {
         std::copy_n(input.left.begin(), frames, output.left.begin());
         std::copy_n(input.right.begin(), frames, output.right.begin());
-        this->hall->processBlock(output, frames);
+        this->processInternal(output, frames);
         return;
       }
 
@@ -60,7 +77,7 @@ namespace {
           internal.right[count++] = sample.right;
         }
       }
-      this->hall->processBlock(internal, count);
+      this->processInternal(internal, count);
       unsigned next = 0;
       for (uint32_t i = 0; i < frames; ++i) {
         if (advance[i]) {
@@ -82,7 +99,8 @@ namespace {
       this->release = std::exp(-1.f / (.065f * sampleRate));
       this->sweepStep = 1.f / (.45f * sampleRate);
       this->fadeFrames = std::max(1u, (unsigned)std::lround(.01f * sampleRate));
-      for (auto& path : this->paths) path.prepare(sampleRate);
+      this->paths[0].prepare(sampleRate, false);
+      this->paths[1].prepare(sampleRate, true);
       this->reset();
     }
 
@@ -151,7 +169,8 @@ namespace {
           value(ATTACK), value(DIFFUSION) * .01f, value(DAMPING),
           value(MOD_RATE), value(MOD_DEPTH)};
         if (this->active == 1) {
-          // Первая версия поздней ветки Room. При Size 20–200 % масштаб сети 0,2–0,92.
+          this->paths[1].early->configure(settings, value(ER_BALANCE) * .01f);
+          // При Size 20–200 % масштаб поздней сети 0,2–0,92.
           settings.size = .2f + .4f * (settings.size - .2f);
           settings.modDepthMs *= .5f;
         }
@@ -185,8 +204,14 @@ namespace {
 const ModuleDescriptor REVERB_DESCRIPTOR{
   .type = "reverb",
   .name = "Reverb",
-  .typeVersion = 2,
-  .migrations = { [](ParameterValues& values) { values["type"] = 0; } },
+  .typeVersion = 3,
+  .migrations = {
+    [](ParameterValues& values) { values["type"] = 0; },
+    [](ParameterValues& values) {
+      // В версии 2 Room воспроизводил только поздний хвост.
+      if (values.contains("type") && values.at("type") == 1) values["erBalance"] = 100;
+    },
+  },
   .inputs = {{"in", "In"}},
   .outputs = {{"out", "Out"}},
   .parameters = [] {
@@ -203,6 +228,7 @@ const ModuleDescriptor REVERB_DESCRIPTOR{
     // Сохраняем прежний порядок всех одиннадцати параметров.
     parameters.push_back({ .key = "type", .name = "Type", .minValue = 0, .maxValue = 1,
       .defaultValue = 0, .isStepped = true, .choices = { "Hall", "Room" } });
+    parameters.push_back(knob("erBalance", "ER Balance", 0, 100, 50, "%"));
     return parameters;
   }(),
   .readouts = { { "wetPeak" }, { "sweep" }, { "motionA" }, { "motionB" } },

@@ -7,15 +7,24 @@
 TEST_CASE_FIXTURE(EditorFixture, "Reverb: Hall, два ряда ручек и отдельная выходная секция") {
   this->apply(AddModule{ "reverb" });
   const auto id = this->findModule("reverb");
+  const auto size = this->size(this->block(id));
+  const auto mix = this->center(this->knob(id, "mix"));
+  CHECK_FALSE(this->cell(id, "erBalance")->IsVisible(true));
   CHECK(this->count(".reverb-mode") == 4);
   CHECK(this->text(this->get(".reverb-mode.is-on")) == "Hall");
   CHECK(this->count(".reverb-mode[data-action]") == 2);
   this->click(this->get(".reverb-mode[data-value=\"1\"]"));
   CHECK(this->value(id, "type") == 1);
+  CHECK(this->cell(id, "erBalance")->IsVisible(true));
+  CHECK(this->value(id, "erBalance") == 50);
+  CHECK(this->size(this->block(id)) == size);
+  CHECK(this->center(this->knob(id, "mix")) == mix);
+  CHECK(this->center(this->knob(id, "erBalance")).x < mix.x);
   CHECK(this->text(this->get(".reverb-mode.is-on")) == "Room");
   this->click(this->get(".reverb-mode[data-value=\"0\"]"));
   CHECK(this->value(id, "type") == 0);
-  CHECK(this->count(".reverb-face knob") == 11);
+  CHECK_FALSE(this->cell(id, "erBalance")->IsVisible(true));
+  CHECK(this->count(".reverb-face knob") == 12);
   const auto point = [&](const char* key) { return this->center(this->knob(id, key)); };
   CHECK(point("preDelay").y < point("diffusion").y);
   CHECK(point("size").x == point("modDepth").x);
