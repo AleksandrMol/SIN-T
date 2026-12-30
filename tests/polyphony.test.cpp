@@ -1621,9 +1621,14 @@ TEST_CASE("Room: после отпускания ноты слышны ранн�
   fixture.connect(room, fixture.getVoiceOutput(fixture.generator));
   fixture.play();
   CHECK(peak(fixture.run(22000)) == 0);
-  const auto tail = fixture.runStereo(9000);
+  CHECK(fixture.engine.readReadout(room, "earlyPeak").value() == 0);
+  const auto tail = fixture.runStereo(3000);
+  CHECK(fixture.engine.readReadout(fixture.lfo, "phase").value() >= 0);
+  CHECK(fixture.engine.readReadout(room, "earlyPeak").value() > 0);
+  CHECK(fixture.engine.readReadout(room, "latePeak").value() == 0);
   CHECK(peak(tail.first) > .001f);
   CHECK(peak(tail.second) > .001f);
-  fixture.run(16000);
+  fixture.runStereo(6000);
   CHECK(fixture.engine.readReadout(fixture.lfo, "phase").value() < 0);
+  CHECK(fixture.engine.readReadout(room, "earlyPeak").value() == 0);
 }

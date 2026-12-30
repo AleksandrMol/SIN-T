@@ -1,4 +1,5 @@
 #include "./roomReflections.h"
+#include "./roomTaps.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,31 +7,15 @@
 
 #include "../moduleProcessor/moduleProcessor.h"
 
-namespace {
-  struct Reflection {
-    float ms, left, right;
-  };
-
-  // Времена при Size 100 %. Первая четвёрка слышна и при Diffusion 0.
-  constexpr std::array<Reflection, 16> reflections{{
-    { 4.3f,  .275f,  .075f }, { 6.7f,  .085f,  .245f },
-    { 9.1f, -.195f, -.140f }, {13.6f,  .110f,  .192f },
-    { 7.8f, -.151f, -.054f }, {11.3f,  .038f,  .159f },
-    {15.9f,  .132f,  .067f }, {18.2f, -.074f, -.121f },
-    {21.7f,  .100f,  .058f }, {23.1f, -.030f, -.107f },
-    {26.4f, -.094f, -.039f }, {29.9f,  .053f,  .085f },
-    {33.7f,  .074f,  .031f }, {38.3f, -.042f, -.065f },
-    {43.1f, -.057f, -.024f }, {48.7f,  .017f,  .051f }
-  }};
-}
-
 RoomReflections::RoomReflections(float sampleRate)
   : history((unsigned)std::ceil(.6f * sampleRate) + 1), rate(sampleRate),
-    duration(std::max(1u, (unsigned)std::lround(.01f * sampleRate))) {}
+    duration(std::max(1u, (unsigned)std::lround(.01f * sampleRate))),
+    release(std::exp(-1.f / (.065f * sampleRate))) {}
 
 void RoomReflections::reset() {
   cursor = valid = remaining = transition = 0;
   low = {};
+  meters = {};
   first = true;
 }
 
@@ -41,7 +26,7 @@ void RoomReflections::configure(const Hall::Settings& settings, float lateFracti
     lastPreDelay = settings.preDelayMs;
     const auto pre = std::lround(lastPreDelay * rate / 1000);
     for (unsigned i = 0; i < target.size(); ++i) {
-      target[i] = pre + std::max(1L, std::lround(reflections[i].ms * lastSize * rate / 1000));
+      target[i] = pre + std::max(1L, std::lround(RoomTaps::reflections[i].ms * lastSize * rate / 1000));
     }
     if (first) current = target;
     if (current != target) transition = duration;
@@ -62,7 +47,7 @@ RoomReflections::Frame RoomReflections::read(const Offsets& taps) const {
     const unsigned delay = taps[i];
     if (delay > valid) continue;
     const auto& sample = history[(cursor < delay ? history.size() : 0) + cursor - delay];
-    const auto& tap = reflections[i];
+    const auto& tap = RoomTaps::reflections[i];
     // Дальняя стена отражает часть сигнала противоположного канала.
     const float gain = i < 4 ? 1.f : diffusion;
     result.left += gain * tap.left * (.75f * sample.left + .25f * sample.right);
@@ -76,7 +61,14 @@ bool RoomReflections::hasTail(bool lateTail) const {
     ((balance > 0 || targetBalance > 0) && lateTail);
 }
 
-void RoomReflections::mix(const AudioBuffer& input, AudioBuffer& late, unsigned frames) {
+void RoomReflections::Meter::update(float level, float release, float step) {
+  peak = std::max(level, peak * release);
+  if (peak < 1e-5f) peak = sweep = 0;
+  else sweep = std::min(1.f, sweep + step);
+}
+
+void RoomReflections::mix(const AudioBuffer& input, AudioBuffer& late, unsigned frames, bool measure) {
+  if (!measure) meters = {};
   const float step = 1.f / duration;
   for (unsigned i = 0; i < frames; ++i) {
     Frame early;
@@ -102,6 +94,12 @@ void RoomReflections::mix(const AudioBuffer& input, AudioBuffer& late, unsigned 
     if (std::max(std::abs(low.left), std::abs(low.right)) > 1e-6f)
       remaining = history.size() + 64;
 
+    if (measure) {
+      meters.early.update((1 - balance) * std::max(std::abs(early.left), std::abs(early.right)),
+                          release, 1.f / (.12f * rate));
+      meters.late.update(balance * std::max(std::abs(late.left[i]), std::abs(late.right[i])),
+                         release, 1.f / (.45f * rate));
+    }
     if (balance < 1) {
       late.left[i] = (1 - balance) * early.left + balance * late.left[i];
       late.right[i] = (1 - balance) * early.right + balance * late.right[i];

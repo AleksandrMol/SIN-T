@@ -309,10 +309,18 @@ bool EditorScene::refreshReadouts(const std::set<ModuleId>& focus) {
     ReverbActivity activity;
     if (animate && focus.contains(id)) {
       const auto read = [&](const char* key) { return this->backend.readReadout(id, key).value_or(0); };
-      const float peak = read("wetPeak");
-      if (peak > 0) {
-        activity.light = std::clamp(1.f + static_cast<float>(std::log10(static_cast<double>(peak)) / 5.0), 0.f, 1.f);
-        activity.sweep = read("sweep");
+      const auto light = [](float peak) {
+        if (peak <= 0) return 0.f;
+        return std::clamp(1.f + static_cast<float>(std::log10(static_cast<double>(peak)) / 5.0), 0.f, 1.f);
+      };
+      const auto& shape = view.screen->getShape();
+      if (shape.room && shape.balance < 1) {
+        activity.earlyLight = light(read("earlyPeak"));
+        if (activity.earlyLight > 0) activity.earlySweep = read("earlySweep");
+      }
+      if (shape.balance > 0) activity.light = light(read(shape.room ? "latePeak" : "wetPeak"));
+      if (activity.light > 0) {
+        activity.sweep = read(shape.room ? "lateSweep" : "sweep");
         activity.motionA = read("motionA");
         activity.motionB = read("motionB");
       }

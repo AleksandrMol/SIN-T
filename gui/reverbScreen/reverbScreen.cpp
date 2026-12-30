@@ -4,9 +4,21 @@
 #include <array>
 #include <cmath>
 
+#include "../../engine/reverb/roomTaps.h"
 #include "../meshBuilder/meshBuilder.h"
 
 namespace {
+  // Раздвигаем близкие отражения, сохраняя порядок и различия интервалов.
+  constexpr auto positions = [] {
+    const auto& taps = RoomTaps::reflections;
+    std::array<float, taps.size()> result{};
+    for (unsigned i = 0; i < taps.size(); ++i) {
+      const auto rank = std::ranges::count_if(taps, [&](auto other) { return other.ms < taps[i].ms; });
+      result[i] = std::lerp(taps[i].ms / taps.back().ms, (rank + .5f) / taps.size(), .55f);
+    }
+    return result;
+  }();
+
   // Устойчивый рисунок отражений при повороте ручек и смене масштаба.
   float variation(unsigned index) {
     unsigned value = (index + 1) * 2654435761u;
@@ -32,8 +44,10 @@ void ReverbScreen::refresh(const ModuleInstance& module) {
     const auto& parameter = *findByKey(module.descriptor->parameters, key);
     return toNormalized(parameter, module.parameters.at(key));
   };
+  const bool room = module.parameters.at("type") == 1;
   const ReverbShape next{ read("preDelay"), read("attack"), read("decay"),
-                          read("size"), read("diffusion"), read("damping") };
+                          read("size"), read("diffusion"), read("damping"),
+                          room, room ? read("erBalance") : 1.f };
   if (this->shape != next) {
     this->shape = next;
     this->markDirty();
@@ -43,12 +57,13 @@ void ReverbScreen::refresh(const ModuleInstance& module) {
 void ReverbScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
   const float pad = 6 * scale;
   const float width = size.x - 2 * pad;
-  const float height = size.y - 2 * pad;
-  if (width <= 0 || height <= 0) return;
+  const float fullHeight = size.y - 2 * pad;
+  if (width <= 0 || fullHeight <= 0) return;
 
-  const float base = pad + height;
+  const float base = pad + fullHeight;
+  const float height = fullHeight * this->shape.balance;
   const float pixel = std::max(1.0f, scale);
-  const float start = pad + this->shape.start() * width;
+  const float start = pad + this->shape.lateStart() * width;
   const float peak = pad + this->shape.peak() * width;
   const float end = pad + this->shape.end() * width;
   const auto envelope = [&](float x) {
@@ -64,9 +79,34 @@ void ReverbScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) 
     builder.addRectangle({ x, pad }, { x + pixel, base }, { 90, 193, 224, 22 });
   }
   for (int i = 1; i <= 4; ++i) {
-    const float y = std::round(pad + i * height / 4);
+    const float y = std::round(pad + i * fullHeight / 4);
     builder.addRectangle({ pad, y }, { pad + width, y + pixel }, { 90, 193, 224, 28 });
   }
+
+  if (this->shape.balance < 1) {
+    const auto& taps = RoomTaps::reflections;
+    const float left = pad + width * this->shape.start();
+    const float span = width * this->shape.earlyWidth();
+    for (unsigned i = 0; i < taps.size(); ++i) {
+      const auto& tap = taps[i];
+      const float gain = i < 4 ? 1.f : this->shape.diffusion;
+      if (gain == 0) continue;
+      const float position = positions[i];
+      const float x = left + position * (span - 4 * scale);
+      const float amplitude = std::max(std::abs(tap.left), std::abs(tap.right)) / .275f;
+      const float y = base - fullHeight * (1 - this->shape.balance) * gain * amplitude;
+      const float light = this->activity.earlyLight *
+        std::clamp((1.2f * this->activity.earlySweep - position) / .2f, 0.f, 1.f);
+      const float radius = std::max(.75f, .8f * scale);
+      builder.addRectangle({ x - 3 * radius, y }, { x + 3 * radius, base },
+                           { 76, 216, 255, static_cast<Rml::byte>(24 + 110 * light) });
+      builder.addRectangle({ x - radius, y }, { x + radius, base },
+                           { 205, 246, 255, static_cast<Rml::byte>(165 + 90 * light) });
+      builder.addRectangle({ x - radius, y }, { x + radius, std::min(y + 2 * pixel, base) },
+                           { 245, 255, 255 });
+    }
+  }
+  if (height <= 0) return;
 
   // Отдельные точки начала и вершины сохраняют вертикальный фронт при Attack = 0.
   std::vector<Rml::Vector2f> curve;

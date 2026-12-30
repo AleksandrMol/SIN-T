@@ -39,7 +39,7 @@ namespace {
     unsigned pending = 0;
     bool resampling = false;
 
-    void processInternal(AudioBuffer& audio, unsigned frames) {
+    void processInternal(AudioBuffer& audio, unsigned frames, bool measure) {
       if (!this->early) {
         this->hall->processBlock(audio, frames);
         return;
@@ -48,14 +48,14 @@ namespace {
       std::copy_n(audio.left.begin(), frames, input.left.begin());
       std::copy_n(audio.right.begin(), frames, input.right.begin());
       this->hall->processBlock(audio, frames);
-      this->early->mix(input, audio, frames);
+      this->early->mix(input, audio, frames, measure);
     }
 
-    void render(const AudioBuffer& input, AudioBuffer& output, uint32_t frames) {
+    void render(const AudioBuffer& input, AudioBuffer& output, uint32_t frames, bool measure) {
       if (!this->resampling) {
         std::copy_n(input.left.begin(), frames, output.left.begin());
         std::copy_n(input.right.begin(), frames, output.right.begin());
-        this->processInternal(output, frames);
+        this->processInternal(output, frames, measure);
         return;
       }
 
@@ -77,7 +77,7 @@ namespace {
           internal.right[count++] = sample.right;
         }
       }
-      this->processInternal(internal, count);
+      this->processInternal(internal, count, measure);
       unsigned next = 0;
       for (uint32_t i = 0; i < frames; ++i) {
         if (advance[i]) {
@@ -148,6 +148,12 @@ namespace {
       writeReadout(chunk.readouts, 1, this->sweep);
       writeReadout(chunk.readouts, 2, this->peak ? motion[0] : 0);
       writeReadout(chunk.readouts, 3, this->peak ? motion[1] : 0);
+      const auto& room = this->paths[this->active].early;
+      const auto meters = room ? room->getMeters() : RoomReflections::Meters{};
+      writeReadout(chunk.readouts, 4, meters.early.peak);
+      writeReadout(chunk.readouts, 5, meters.early.sweep);
+      writeReadout(chunk.readouts, 6, meters.late.peak);
+      writeReadout(chunk.readouts, 7, meters.late.sweep);
     }
 
     void renderWet(const ProcessChunk& chunk) {
@@ -178,13 +184,13 @@ namespace {
       }
 
       auto& output = *chunk.outputs[0];
-      this->paths[this->active].render(*chunk.inputs[0], output, chunk.frames);
+      this->paths[this->active].render(*chunk.inputs[0], output, chunk.frames, chunk.readouts != nullptr);
       if (!this->fadeLeft) return;
 
       const AudioBuffer silence{};
       AudioBuffer tail;
       const unsigned frames = std::min(this->fadeLeft, chunk.frames);
-      this->paths[1 - this->active].render(silence, tail, frames);
+      this->paths[1 - this->active].render(silence, tail, frames, false);
       for (unsigned i = 0; i < frames; ++i) {
         const float t = float(this->fadeFrames - this->fadeLeft) / this->fadeFrames;
         output.left[i] = (1 - t) * tail.left[i] + t * output.left[i];
@@ -231,7 +237,8 @@ const ModuleDescriptor REVERB_DESCRIPTOR{
     parameters.push_back(knob("erBalance", "ER Balance", 0, 100, 50, "%"));
     return parameters;
   }(),
-  .readouts = { { "wetPeak" }, { "sweep" }, { "motionA" }, { "motionB" } },
+  .readouts = { { "wetPeak" }, { "sweep" }, { "motionA" }, { "motionB" },
+                { "earlyPeak" }, { "earlySweep" }, { "latePeak" }, { "lateSweep" } },
   .isAllowedInPoly = true,
   .createProcessor = []() -> std::unique_ptr<ModuleProcessor> { return std::make_unique<ReverbProcessor>(); },
 };

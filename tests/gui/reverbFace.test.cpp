@@ -128,3 +128,47 @@ TEST_CASE_FIXTURE(EditorFixture, "Reverb: живые отражения толь
   CHECK_FALSE(this->view->update());
   this->plugin->deactivate(this->plugin);
 }
+
+TEST_CASE_FIXTURE(EditorFixture, "Room: ранние отражения и поздний хвост светятся независимо") {
+  float balance = 50;
+  SUBCASE("Только ранние") { balance = 0; }
+  SUBCASE("Обе ветки") { balance = 50; }
+  SUBCASE("Только поздние") { balance = 100; }
+
+  this->apply(AddModule{ "reverb" });
+  const auto id = this->findModule("reverb");
+  const auto generator = this->findModule("generator");
+  const auto output = this->model().getOutputId();
+  this->apply(Disconnect{ { generator, "out", output, "in" } });
+  this->apply(Connect{ { generator, "out", id, "in" } });
+  this->apply(Connect{ { id, "out", output, "in" } });
+  this->apply(SetParameter{ id, "type", 1 });
+  this->apply(SetParameter{ id, "erBalance", balance });
+  auto* screen = dynamic_cast<ReverbScreen*>(this->get("reverb-screen"));
+  REQUIRE(screen);
+  CHECK(screen->getShape().room);
+  CHECK(screen->getShape().balance == balance / 100);
+  CHECK(screen->getShape().lateStart() > screen->getShape().start());
+
+  REQUIRE(this->plugin->activate(this->plugin, 48000, 1, 256));
+  auto& engine = this->instance->engine;
+  std::array<float, 256> left{}, right{};
+  this->view->setFocused({});
+  engine.noteOn({ -1, 0, 0, 60 }, 1);
+  for (int i = 0; i < 50; ++i) engine.process(left.data(), right.data(), 256);
+  this->frame();
+  CHECK(screen->getActivity() == ReverbActivity{});
+  this->view->setFocused({ id });
+  this->frame();
+  const auto live = screen->getActivity();
+  CHECK((live.earlyLight > 0) == (balance < 100));
+  CHECK((live.earlySweep > 0) == (balance < 100));
+  CHECK((live.light > 0) == (balance > 0));
+  CHECK((live.sweep > 0) == (balance > 0));
+  CHECK_FALSE(this->view->update());
+  this->plugin->reset(this->plugin);
+  this->frame();
+  CHECK(screen->getActivity() == ReverbActivity{});
+  CHECK_FALSE(this->view->update());
+  this->plugin->deactivate(this->plugin);
+}
