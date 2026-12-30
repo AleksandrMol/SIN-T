@@ -210,6 +210,7 @@ class EditorScene final {
     Rml::Element* buildStepSelect(Rml::Element* parent, const ModuleInstance& module, const std::string& key, std::set<std::string>& placed);
     void buildOscillatorFace(Rml::Element* body, const ModuleInstance& module);
     void buildDelayFace(Rml::Element* body, const ModuleInstance& module);
+    void buildReverbFace(Rml::Element* body, const ModuleInstance& module);
     bool refreshDelay(const DelayScreenView& view);
     void buildFilterFace(Rml::Element* body, const ModuleInstance& module);
     void buildLfoFace(Rml::Element* body, const ModuleInstance& module);

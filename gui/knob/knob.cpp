@@ -114,7 +114,7 @@ void Knob::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
   // Дорожка — прорезь в металле: светлая кромка снизу видна и там, где прорезь сливается с тенью ручки
   builder.addArc(center + Rml::Vector2f(0.0f, 0.8f * scale), radius, toAngle(0.0f), toAngle(1.0f), 2.5f * scale, TRACK_EDGE_COLOR);
   builder.addArc(center, radius, toAngle(0.0f), toAngle(1.0f), 2.5f * scale, TRACK_COLOR);
-  builder.addArc(center, radius, toAngle(origin), angle, 2.5f * scale, ACCENT_COLOR);
+  builder.addArc(center, radius, toAngle(origin), angle, 2.5f * scale, this->GetComputedValues().color());
 
   if (modulationHigh > modulationLow) {
     builder.addArc(center, radius + 3.5f * scale, toAngle(modulationLow), toAngle(modulationHigh), 2.0f * scale, MODULATION_COLOR);

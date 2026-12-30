@@ -87,6 +87,10 @@ float getBlockHeight(const ModuleInstance& module) {
     return FRAME_HEIGHT + 116;
   }
 
+  if (descriptor.type == "reverb") {
+    return FRAME_HEIGHT + 160;
+  }
+
   if (isWideModulator(module)) {
     // ENV и LFO: отступы, верхняя строка, экран, заголовки или режимы, ряд ручек
     return FRAME_HEIGHT + 8 + 24 + 182 + 24 + 76;
@@ -115,14 +119,15 @@ std::map<ModuleId, ModulePosition> computeLayout(const SynthModel& model, std::o
     lastColumn = std::max(lastColumn, column);
   }
 
-  // В колонке с Delay оставляем место под широкую панель и обычный зазор.
+  // Оставляем место под самую широкую панель колонки и обычный зазор.
   std::vector<float> columnLeft(lastColumn + 2, COLUMN_WIDTH);
   columnLeft[0] = MARGIN;
   for (const auto& [id, column] : columns) {
     const auto& module = *model.findModule(id);
-    if (!module.isStub() && module.descriptor->type == "delay") {
-      columnLeft[column + 1] = COLUMN_WIDTH + (596 - 252);
-    }
+    if (module.isStub()) continue;
+    const auto& type = module.descriptor->type;
+    const float width = type == "reverb" ? 696 : type == "delay" ? 596 : 252;
+    columnLeft[column + 1] = std::max(columnLeft[column + 1], COLUMN_WIDTH + width - 252);
   }
   for (size_t i = 1; i < columnLeft.size(); ++i) {
     columnLeft[i] += columnLeft[i - 1];

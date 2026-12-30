@@ -141,6 +141,7 @@ if(SINT_BUILD_GUI)
     gui/editorOverlays/editorOverlays.cpp
     gui/editorScene/editorScene.cpp
     gui/editorScene/delayFace.cpp
+    gui/editorScene/reverbFace.cpp
     gui/delayScreen/delayScreen.cpp
     gui/editorView/editorView.cpp
     gui/elementTools/elementTools.cpp
@@ -301,6 +302,7 @@ if(SINT_BUILD_TESTS)
       tests/gui/envFace.test.cpp
       tests/gui/lfoFace.test.cpp
       tests/gui/delayFace.test.cpp
+      tests/gui/reverbFace.test.cpp
       tests/gui/filterFace.test.cpp
       tests/gui/gridDecorator.test.cpp
       tests/gui/keyboardLayout.test.cpp

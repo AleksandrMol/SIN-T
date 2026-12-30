@@ -176,7 +176,7 @@ const char* const EDITOR_DOCUMENT = R"RML(
 R"RML(
   .knob-cell { position: relative; width: 60dp; height: 72dp; text-align: center; }
   .knob-cell.legal knob { background-color: #f0923a38; border-radius: 19dp; }
-  knob { width: 38dp; height: 38dp; margin: 0 auto; cursor: pointer; drag: drag; }
+  knob { color: #3d8de8; width: 38dp; height: 38dp; margin: 0 auto; cursor: pointer; drag: drag; }
   .knob-name { color: #c3cad5; font-size: 9dp; font-weight: 600; white-space: nowrap; overflow: hidden; }
   .knob-value { color: #7f8896; font-size: 10dp; font-weight: 600; white-space: nowrap; overflow: hidden; }
   .knob-mark {
@@ -245,10 +245,33 @@ R"RML(
   .module-face .knob-cell { width: 46rem; }
   .knob-divider { width: 0; margin: 4rem 3rem 8rem; border-left: 1rem #0b0d10; border-right: 1rem #ffffff14; }
 
+  /* Reverb */
+  .block.reverb-block { width: 696rem; }
+  .reverb-accent {
+    background-color: #a2f5ff;
+    box-shadow: #49dce890 0rem 0rem 2rem 1rem, #36caff70 0rem 0rem 6rem 2rem;
+  }
+  .reverb-face { padding: 6rem 10rem; height: 148rem; flex-wrap: nowrap; align-items: center; }
+  .reverb-face knob { color: #49dce8; }
+  .reverb-display { width: 224rem; margin-right: 10rem; }
+  .reverb-modes { display: flex; justify-content: space-between; margin-bottom: 6rem; }
+  .reverb-mode {
+    width: 54rem; height: 20rem; line-height: 20rem; font-size: 10rem; font-weight: 600;
+    text-align: center; color: #737d89; decorator: plate(button 2rem none);
+  }
+  .reverb-mode.is-on { color: #a2f5ff; decorator: linear-gradient(180deg, #00889960 0%, #05cde040 100%), plate(display 2rem none); }
+  .reverb-screen { height: 112rem; }
+  .reverb-controls { width: 256rem; }
+  .reverb-controls .knob-cell { width: 64rem; }
+  .reverb-controls .knob-row:first-child { margin-top: 0; }
+  .reverb-face .knob-divider { height: 132rem; margin: 0 8rem; }
+
   /* Delay (D-172) */
   .block.delay-block { width: 596rem; }
-  .delay-accent {
+  .delay-accent, .reverb-accent {
     width: 36rem; height: 3rem; border-radius: 2rem; margin-right: 8rem;
+  }
+  .delay-accent {
     background-color: #dfc3ff;
     box-shadow: #ae6bff90 0rem 0rem 2rem 1rem, #983fff70 0rem 0rem 6rem 2rem;
   }

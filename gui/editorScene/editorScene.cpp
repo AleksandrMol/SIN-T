@@ -442,6 +442,8 @@ void EditorScene::buildBlock(const ModuleInstance& module, ModulePosition positi
 
   if (!module.isStub() && descriptor.type == "delay") {
     addElement(header, "div", "delay-accent");
+  } else if (!module.isStub() && descriptor.type == "reverb") {
+    addElement(header, "div", "reverb-accent");
   }
   addElement(header, "div", "block-title", isOutput ? descriptor.name : makeModuleLabel(model, module));
 
@@ -475,6 +477,9 @@ void EditorScene::buildBlock(const ModuleInstance& module, ModulePosition positi
   } else if (descriptor.type == "delay") {
     block->SetClass("delay-block", true);
     this->buildDelayFace(body, module);
+  } else if (descriptor.type == "reverb") {
+    block->SetClass("reverb-block", true);
+    this->buildReverbFace(body, module);
   } else if (descriptor.type == FILTER_DESCRIPTOR.type) {
     this->buildFilterFace(body, module);
   } else if (descriptor.type == ENV_DESCRIPTOR.type) {
