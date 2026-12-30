@@ -168,8 +168,13 @@ void EditorScene::refresh(const std::set<ModuleId>& heldModules) {
     this->refreshDelay(view);
   }
 
-  for (const auto& [id, screen] : this->reverbScreens) {
-    screen->refresh(*model.findModule(id));
+  for (const auto& view : this->reverbScreens) {
+    const auto& module = *model.findModule(view.module);
+    view.screen->refresh(module);
+    const int type = (int)module.parameters.at("type");
+    for (int i = 0; i < view.modes->GetNumChildren(); ++i) {
+      view.modes->GetChild(i)->SetClass("is-on", i == type);
+    }
   }
 
   for (const FilterScreenView& view : this->filterScreens) {
@@ -296,9 +301,10 @@ bool EditorScene::refreshReadouts(const std::set<ModuleId>& focus) {
   const auto focused = [&](const auto& view) { return focus.contains(view.module); };
   const bool animate = focus.size() <= 10 ||
     std::ranges::count_if(this->envScreens, focused) + std::ranges::count_if(this->lfoScreens, focused) +
-    std::ranges::count_if(this->reverbScreens, [&](const auto& entry) { return focus.contains(entry.first); }) <= 10;
+    std::ranges::count_if(this->reverbScreens, focused) <= 10;
 
-  for (const auto& [id, screen] : this->reverbScreens) {
+  for (const auto& view : this->reverbScreens) {
+    const auto id = view.module;
     ReverbActivity activity;
     if (animate && focus.contains(id)) {
       const auto read = [&](const char* key) { return this->backend.readReadout(id, key).value_or(0); };
@@ -310,7 +316,7 @@ bool EditorScene::refreshReadouts(const std::set<ModuleId>& focus) {
         activity.motionB = read("motionB");
       }
     }
-    isChanged |= screen->setActivity(activity);
+    isChanged |= view.screen->setActivity(activity);
   }
 
   const auto readPointer = [&](ModuleId module, const char* key) -> std::optional<float> {

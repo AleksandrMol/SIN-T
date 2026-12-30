@@ -243,6 +243,7 @@ if(SINT_BUILD_TESTS)
     tests/delay.test.cpp
     tests/effect.test.cpp
     tests/hall.test.cpp
+    tests/reverbType.test.cpp
     tests/engine.test.cpp
     tests/filter.test.cpp
     tests/golden.test.cpp

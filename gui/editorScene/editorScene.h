@@ -18,6 +18,12 @@ class FilterScreen;
 class DelayScreen;
 class ReverbScreen;
 
+struct ReverbScreenView {
+  ModuleId module;
+  ReverbScreen* screen;
+  Rml::Element* modes;
+};
+
 struct DelayScreenView {
   ModuleId module;
   DelayScreen* screen;
@@ -183,7 +189,7 @@ class EditorScene final {
     std::vector<KnobView> knobs;
     std::vector<ScreenView> screens;
     std::vector<DelayScreenView> delayScreens;
-    std::map<ModuleId, ReverbScreen*> reverbScreens;
+    std::vector<ReverbScreenView> reverbScreens;
     std::vector<FilterScreenView> filterScreens;
     std::vector<EnvScreenView> envScreens;
     std::vector<LfoScreenView> lfoScreens;
