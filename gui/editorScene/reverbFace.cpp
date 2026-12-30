@@ -1,6 +1,7 @@
 #include "./editorScene.h"
 
 #include "../elementTools/elementTools.h"
+#include "../reverbScreen/reverbScreen.h"
 
 void EditorScene::buildReverbFace(Rml::Element* body, const ModuleInstance& module) {
   body->SetClass("reverb-face", true);
@@ -11,7 +12,8 @@ void EditorScene::buildReverbFace(Rml::Element* body, const ModuleInstance& modu
   for (const char* mode : { "Room", "Shimmer", "Spring" }) {
     addElement(modes, "div", "reverb-mode", mode);
   }
-  addElement(display, "div", "face-screen reverb-screen");
+  auto* frame = addElement(display, "div", "face-screen");
+  this->reverbScreens[module.id] = dynamic_cast<ReverbScreen*>(addElement(frame, "reverb-screen", "reverb-screen"));
 
   const auto knobs = [&](Rml::Element* row, std::initializer_list<const char*> keys) {
     for (const char* key : keys) {

@@ -143,6 +143,7 @@ if(SINT_BUILD_GUI)
     gui/editorScene/delayFace.cpp
     gui/editorScene/reverbFace.cpp
     gui/delayScreen/delayScreen.cpp
+    gui/reverbScreen/reverbScreen.cpp
     gui/editorView/editorView.cpp
     gui/elementTools/elementTools.cpp
     gui/envScreen/envScreen.cpp

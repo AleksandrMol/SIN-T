@@ -260,7 +260,7 @@ R"RML(
     text-align: center; color: #737d89; decorator: plate(button 2rem none);
   }
   .reverb-mode.is-on { color: #a2f5ff; decorator: linear-gradient(180deg, #00889960 0%, #05cde040 100%), plate(display 2rem none); }
-  .reverb-screen { height: 112rem; }
+  .reverb-screen { display: block; height: 112rem; }
   .reverb-controls { width: 256rem; }
   .reverb-controls .knob-cell { width: 64rem; }
   .reverb-controls .knob-row:first-child { margin-top: 0; }

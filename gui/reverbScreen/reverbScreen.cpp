@@ -1,0 +1,99 @@
+#include "./reverbScreen.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+
+#include "../meshBuilder/meshBuilder.h"
+
+namespace {
+  // Устойчивый рисунок отражений при повороте ручек и смене масштаба.
+  float variation(unsigned index) {
+    unsigned value = (index + 1) * 2654435761u;
+    value ^= value >> 16;
+    value *= 2246822519u;
+    return (value >> 16) / 65535.0f;
+  }
+
+  float tail(float t) {
+    return (1 - t) * (1 - t) * (1 - 0.55f * t);
+  }
+}
+
+void ReverbScreen::refresh(const ModuleInstance& module) {
+  const auto read = [&](const char* key) {
+    const auto& parameter = *findByKey(module.descriptor->parameters, key);
+    return toNormalized(parameter, module.parameters.at(key));
+  };
+  const ReverbShape next{ read("preDelay"), read("attack"), read("decay"),
+                          read("size"), read("diffusion"), read("damping") };
+  if (this->shape != next) {
+    this->shape = next;
+    this->markDirty();
+  }
+}
+
+void ReverbScreen::build(MeshBuilder& builder, Rml::Vector2f size, float scale) {
+  const float pad = 6 * scale;
+  const float width = size.x - 2 * pad;
+  const float height = size.y - 2 * pad;
+  if (width <= 0 || height <= 0) return;
+
+  const float base = pad + height;
+  const float pixel = std::max(1.0f, scale);
+  const float start = pad + this->shape.start() * width;
+  const float peak = pad + this->shape.peak() * width;
+  const float end = pad + this->shape.end() * width;
+  const auto envelope = [&](float x) {
+    if (x < peak) {
+      const float t = (x - start) / (peak - start);
+      return t * t * (3 - 2 * t);
+    }
+    return tail((x - peak) / (end - peak));
+  };
+
+  for (int i = 1; i < 10; ++i) {
+    const float x = std::round(pad + i * width / 10);
+    builder.addRectangle({ x, pad }, { x + pixel, base }, { 90, 193, 224, 22 });
+  }
+  for (int i = 1; i <= 4; ++i) {
+    const float y = std::round(pad + i * height / 4);
+    builder.addRectangle({ pad, y }, { pad + width, y + pixel }, { 90, 193, 224, 28 });
+  }
+
+  // Отдельные точки начала и вершины сохраняют вертикальный фронт при Attack = 0.
+  std::vector<Rml::Vector2f> curve;
+  curve.reserve(90);
+  curve.push_back({ start, base });
+  if (peak > start) {
+    for (int i = 1; i < 16; ++i) {
+      const float x = std::lerp(start, peak, i / 16.0f);
+      curve.push_back({ x, base - height * envelope(x) });
+    }
+  }
+  for (int i = 0; i <= 72; ++i) {
+    const float t = i / 72.0f;
+    curve.push_back({ std::lerp(peak, end, t), base - height * tail(t) });
+  }
+  const Rml::Colourb top(51, 206, 234, 84), bottom(25, 173, 220, 14);
+  for (size_t i = 1; i < curve.size(); ++i) {
+    const auto a = curve[i - 1], b = curve[i];
+    if (a.x == b.x) continue;
+    builder.addConvexPolygon(std::array{ a, b, Rml::Vector2f(b.x, base), Rml::Vector2f(a.x, base) },
+                             std::array{ top, top, bottom, bottom });
+  }
+
+  const float spacing = std::lerp(1.4f, 4.2f, this->shape.size) * scale;
+  for (unsigned i = 0; i < 256; ++i) {
+    const float x = start + (i + 0.5f) * spacing;
+    if (x + pixel > end) break;
+    if (i % 3 && variation(2 * i) > this->shape.diffusion) continue;
+    const float age = std::max(0.0f, (x - peak) / (end - peak));
+    const float brightness = std::exp(-age * std::lerp(5.0f, 0.3f, this->shape.damping));
+    const float level = envelope(x) * std::lerp(0.25f, 0.98f, variation(2 * i + 1));
+    builder.addRectangle({ x, base - height * level }, { x + pixel, base },
+                         { 106, 234, 255, static_cast<Rml::byte>(215 * brightness) });
+  }
+  builder.addLine(curve, 4 * scale, { 56, 205, 255, 54 });
+  builder.addLine(curve, 1.4f * scale, { 133, 244, 255, 255 });
+}

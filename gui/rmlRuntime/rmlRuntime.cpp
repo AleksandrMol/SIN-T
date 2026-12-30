@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "../delayScreen/delayScreen.h"
+#include "../reverbScreen/reverbScreen.h"
 #include "../envScreen/envScreen.h"
 #include "../lfoScreen/lfoScreen.h"
 #include "../filterScreen/filterScreen.h"
@@ -25,6 +26,7 @@ namespace {
     Rml::ElementInstancerGeneric<ValueField> fieldInstancer;
     Rml::ElementInstancerGeneric<WaveScreen> waveScreenInstancer;
     Rml::ElementInstancerGeneric<DelayScreen> delayScreenInstancer;
+    Rml::ElementInstancerGeneric<ReverbScreen> reverbScreenInstancer;
     Rml::ElementInstancerGeneric<FilterScreen> filterScreenInstancer;
     Rml::ElementInstancerGeneric<LfoScreen> lfoScreenInstancer;
     Rml::ElementInstancerGeneric<EnvScreen> envScreenInstancer;
@@ -52,6 +54,7 @@ void acquireRmlRuntime() {
   Rml::Factory::RegisterElementInstancer("value-field", &runtime.fieldInstancer);
   Rml::Factory::RegisterElementInstancer("wave-screen", &runtime.waveScreenInstancer);
   Rml::Factory::RegisterElementInstancer("delay-screen", &runtime.delayScreenInstancer);
+  Rml::Factory::RegisterElementInstancer("reverb-screen", &runtime.reverbScreenInstancer);
   Rml::Factory::RegisterElementInstancer("filter-screen", &runtime.filterScreenInstancer);
   Rml::Factory::RegisterElementInstancer("lfo-screen", &runtime.lfoScreenInstancer);
   Rml::Factory::RegisterElementInstancer("env-screen", &runtime.envScreenInstancer);

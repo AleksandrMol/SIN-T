@@ -17,6 +17,7 @@
 #include "../graphLayout/graphLayout.h"
 #include "../knob/knob.h"
 #include "../lfoScreen/lfoScreen.h"
+#include "../reverbScreen/reverbScreen.h"
 #include "../valueField/valueField.h"
 #include "../waveScreen/waveScreen.h"
 #include "../wireLayer/wireLayer.h"
@@ -130,6 +131,7 @@ void EditorScene::rebuild(std::optional<ModuleId> graph) {
   this->knobs.clear();
   this->screens.clear();
   this->delayScreens.clear();
+  this->reverbScreens.clear();
   this->filterScreens.clear();
   this->envScreens.clear();
   this->lfoScreens.clear();
@@ -164,6 +166,10 @@ void EditorScene::refresh(const std::set<ModuleId>& heldModules) {
 
   for (const auto& view : this->delayScreens) {
     this->refreshDelay(view);
+  }
+
+  for (const auto& [id, screen] : this->reverbScreens) {
+    screen->refresh(*model.findModule(id));
   }
 
   for (const FilterScreenView& view : this->filterScreens) {
